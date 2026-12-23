@@ -1,4 +1,4 @@
-@import "../shared/theme.css";   /* 색과 형태의 단일 출처: 롯데 네이비·레드 */
+@import "./shared/theme.css";   /* 색과 형태의 단일 출처: 롯데 네이비·레드 */
 /* 지우면 로그인 창이 수첩 위를 덮는다(.gate{display:grid} 같은 규칙이 hidden 을 이긴다). */
 [hidden] { display: none !important; }
 :root {

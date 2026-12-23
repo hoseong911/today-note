@@ -95,7 +95,7 @@ assert.strictEqual(gmDate("2027-1-5"), "", "한 자리 달과 날은 받지 않�
     /503/, "중계소가 거절하면 상태 번호를 함께 알린다");
 
   /* ---------- 한글 파일(.hwpx) 글줄 뽑기 ---------- */
-  const hwpxSrc = fs.readFileSync(path.join(__dirname, "..", "..", "shared", "hwpx-text.js"), "utf8").replace(/^export /gm, "");
+  const hwpxSrc = fs.readFileSync(path.join(__dirname, "..", "shared", "hwpx-text.js"), "utf8").replace(/^export /gm, "");
   const { hwpxLines } = new Function(hwpxSrc + "; return { hwpxLines };")();
   const 섹션 = '<hs:sec xmlns:hp="x"><hp:p><hp:run><hp:t>가. 시험 일자: 2026. 11. 16.(금)</hp:t></hp:run></hp:p>'
     + '<hp:p><hp:run><hp:t>첫 줄</hp:t><hp:lineBreak/><hp:t>둘째 줄</hp:t></hp:run></hp:p>'

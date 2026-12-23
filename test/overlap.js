@@ -106,7 +106,7 @@ function makeFB() {
 
 function device() {
   const dom = new JSDOM(fs.readFileSync(path.join(DIR, "index.html"), "utf8"), {
-    runScripts: "outside-only", url: "https://hoseong911.github.io/hoclass/desk/", pretendToBeVisual: true,
+    runScripts: "outside-only", url: "https://hoseong911.github.io/today-note/", pretendToBeVisual: true,
   });
   const w = dom.window, d = w.document;
   const style = d.createElement("style");
@@ -130,7 +130,7 @@ function device() {
   };
   w.URL.createObjectURL = () => "blob:fake";
   w.URL.revokeObjectURL = () => {};
-  const sideCode = ["../shared/icons.js", "grid.js", "hoclass.js", "plansync.js"].map(f => fs.readFileSync(path.join(DIR, f), "utf8").replace(/^export /gm, "")).join("\n");
+  const sideCode = ["shared/icons.js", "grid.js", "hoclass.js", "plansync.js"].map(f => fs.readFileSync(path.join(DIR, f), "utf8").replace(/^export /gm, "")).join("\n");
   const deskCode = fs.readFileSync(path.join(DIR, "desk.js"), "utf8")
     .replace(/^import \{ FB \} from "\.\/fb-desk\.js";$/m, "const FB = window.__FB__;")
     .replace(/^import \{[^}]*\} from "\.\/hoclass\.js";$/m, "")
@@ -138,9 +138,9 @@ function device() {
     .replace(/^import \{[^}]*\} from "\.\/grid\.js";$/m, "")
     .replace(/^import \* as GCal from "\.\/gcal\.js";$/m, "const GCal = window.__GCAL__;")
     .replace(/^import \* as Neis from "\.\/neis\.js";$/m, "const Neis = window.__NEIS__;")
-    .replace(/^import \{ icon as svgIc, resolveIcon \} from "\.\.\/shared\/icons\.js";$/m,
+    .replace(/^import \{ icon as svgIc, resolveIcon \} from "\.\/shared\/icons\.js";$/m,
              "const svgIc = icon;")
-    .replace(/^import \{ hwpxText \} from "\.\.\/shared\/hwpx-text\.js";$/m,
+    .replace(/^import \{ hwpxText \} from "\.\/shared\/hwpx-text\.js";$/m,
              "const hwpxText = () => { throw new Error(\"한글 파일은 시험에서 안 엽니다\"); };");
   w.eval(sideCode + "\n" + deskCode);
   return { w, d, $: (id) => d.getElementById(id) };
