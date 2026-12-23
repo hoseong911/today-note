@@ -2,7 +2,7 @@ use tauri::webview::NewWindowResponse;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 // 앱은 웹판을 그대로 띄운다. 웹판을 올리면 앱도 바로 바뀐다.
-const HOME: &str = "https://hoseong911.github.io/hoclass/desk/";
+const HOME: &str = "https://hoseong911.github.io/today-note/";
 
 // 앱 안 새 창으로 여는 곳: 구글 연결(파베 로그인 창)과 수첩 자신. 나머지는 기본 브라우저로.
 // 파베 로그인 창은 opener 로 결과를 돌려주므로 앱 안에 열어야 한다.

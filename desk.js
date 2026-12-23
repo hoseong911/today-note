@@ -2,8 +2,8 @@ import { FB } from "./fb-desk.js";
 import * as GCal from "./gcal.js";
 import * as Neis from "./neis.js";
 import { mergePlans, reconcile, livePlans, unsent, detachAll } from "./plansync.js";
-import { icon as svgIc, resolveIcon } from "../shared/icons.js";
-import { hwpxText } from "../shared/hwpx-text.js";
+import { icon as svgIc, resolveIcon } from "./shared/icons.js";
+import { hwpxText } from "./shared/hwpx-text.js";
 import { WIDGETS, widgetDef, DEFAULT_GRID, DEFAULT_PAGES, MAX_PAGES, GRID_MIN, GRID_MAX,
          okGrid, okPages, normalize, pagesIn, hits, freeSlot, turnOn, moveToPage,
          cellSize, moved } from "./grid.js";

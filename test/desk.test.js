@@ -125,7 +125,7 @@ const offDay = (() => { const n = new Date();
 const errs = [], saved = [];
 function device(ls = {}) {        // ls: 이 기기 브라우저에 미리 있던 localStorage
   const dom = new JSDOM(fs.readFileSync(path.join(DIR, "index.html"), "utf8"), {
-    runScripts: "outside-only", url: "https://hoseong911.github.io/hoclass/desk/", pretendToBeVisual: true,
+    runScripts: "outside-only", url: "https://hoseong911.github.io/today-note/", pretendToBeVisual: true,
   });
   const w = dom.window, d = w.document;
   // jsdom 은 <link> 를 따라가지 않아 desk.css 를 직접 넣는다.
@@ -191,7 +191,7 @@ function device(ls = {}) {        // ls: 이 기기 브라우저에 미리 있�
   w.addEventListener("error", (e) => errs.push("페이지 오류: " + e.message));
   w.addEventListener("unhandledrejection", (e) => errs.push("처리 안 된 거부: " + (e.reason && e.reason.message)));
   // jsdom 은 import 를 못 따라가서 모듈을 이어 붙인다.
-  const sideCode = ["../shared/icons.js", "grid.js", "hoclass.js", "plansync.js"]
+  const sideCode = ["shared/icons.js", "grid.js", "hoclass.js", "plansync.js"]
     .map(f => fs.readFileSync(path.join(DIR, f), "utf8").replace(/^export /gm, ""))
     .join("\n");
   const deskCode = fs.readFileSync(path.join(DIR, "desk.js"), "utf8")
@@ -201,9 +201,9 @@ function device(ls = {}) {        // ls: 이 기기 브라우저에 미리 있�
     .replace(/^import \{[^}]*\} from "\.\/plansync\.js";$/m, "")
     .replace(/^import \* as GCal from "\.\/gcal\.js";$/m, "const GCal = window.__GCAL__;")
     .replace(/^import \* as Neis from "\.\/neis\.js";$/m, "const Neis = window.__NEIS__;")
-    .replace(/^import \{ icon as svgIc, resolveIcon \} from "\.\.\/shared\/icons\.js";$/m,
+    .replace(/^import \{ icon as svgIc, resolveIcon \} from "\.\/shared\/icons\.js";$/m,
              "const svgIc = icon;")
-    .replace(/^import \{ hwpxText \} from "\.\.\/shared\/hwpx-text\.js";$/m,
+    .replace(/^import \{ hwpxText \} from "\.\/shared\/hwpx-text\.js";$/m,
              "const hwpxText = () => { throw new Error(\"한글 파일은 시험에서 안 엽니다\"); };");
   const code = sideCode + "\n" + deskCode;
   if (/^\s*(import|export)\s/m.test(code)) throw new Error("import/export 를 못 걷어냈다");
@@ -325,7 +325,7 @@ function checkIconNames() {
   const m = /const ICON_PICK = \[([\s\S]*?)\];/.exec(js);
   assert(m, "desk.js 에 ICON_PICK 이 있어야 한다");
   const names = m[1].match(/"[a-z0-9-]+"/g).map(s => s.slice(1, -1));
-  const have = fs.readFileSync(path.join(DIR, "..", "shared", "icons.js"), "utf8");
+  const have = fs.readFileSync(path.join(DIR, "shared", "icons.js"), "utf8");
   for (const n of names) {
     assert(have.includes('"' + n + '":"<svg'), "shared/icons.js 에 없는 아이콘: " + n);
   }
