@@ -778,7 +778,7 @@ function checkDailyWeek() {
   assert(!A.wg("class") && !A.wg("book"), "우리 반, 교무수첩 위젯은 없다(교무수첩 장으로 갔다)");
   assert(!A.wg("tt").hidden, "1장에 주간 시간표가 보인다");
   assert(A.wg("meal").hidden, "급식 위젯은 꺼진 채로 시작한다");
-  assert.deepStrictEqual(named(), ["대시보드", "수업", "담임", "업무"], "장 이름 단추");
+  assert.deepStrictEqual(named(), ["대시보드", "일지", "수업", "담임", "업무"], "장 이름 단추");
   const spanOf = (id) => {
     const parts = A.area(id).split(" / ");
     return { y: +parts[0], x: +parts[1], h: +String(parts[2]).replace("span ", ""), w: +String(parts[3]).replace("span ", "") };
@@ -886,7 +886,7 @@ function checkDailyWeek() {
   A.btn("#setPanel", "장 추가").click();
   await until(() => dots().length === 2, "대시보드가 두 장이 됐다");
   await until(() => JSON.parse(store.get("desk_grid/all")).state.pages === 2, "두 장으로 저장");
-  assert.deepStrictEqual(named(), ["수업", "담임", "업무"], "대시보드가 여러 장이면 점, 교무수첩은 이름 단추");
+  assert.deepStrictEqual(named(), ["일지", "수업", "담임", "업무"], "대시보드가 여러 장이면 점, 교무수첩은 이름 단추");
   A.btn("#setPanel", "장 삭제").click();
   await until(() => dots().length === 0 && named()[0] === "대시보드", "빈 장은 지워진다");
   A.btn("#setPanel", "장 삭제").click();
@@ -1971,6 +1971,104 @@ function checkDailyWeek() {
   }
   A.$("setClose").click();
   await until(() => A.$("setPanel").hidden, "설정 닫기");
+
+  /* ---------- 일지: 하루 한 쪽에 적으면 메뉴마다 같은 기록이 보인다 ---------- */
+  {
+    const inp = (el, v) => { el.value = v; el.dispatchEvent(new A.w.Event("input", { bubbles: true })); };
+    const chg = (el, v) => { el.value = v; el.dispatchEvent(new A.w.Event("change", { bubbles: true })); };
+    const sec = (id) => A.$(id) ? A.$(id).textContent : "";
+    A.go("일지");
+    await until(() => A.$("journal") && A.$("jrForm"), "일지 장");
+    assert.strictEqual(A.$("journal").dataset.day, todayKey(), "처음은 오늘");
+    assert(A.$("nbSeg").hidden && A.$("classPick").hidden, "일지에는 탭과 반 고르기가 없다");
+
+    /* 주요 일정 = 업무 계획 */
+    A.fill("dayplan_" + todayKey(), "14:00 일지에서 적은 회의"); A.submit("jrForm");   // 빈 메모는 안 들어간다
+    assert(!A.$("jrLines"), "빈 메모는 넣지 않는다");
+    A.$("dayplan_" + todayKey()).form.dispatchEvent(new A.w.Event("submit", { bubbles: true, cancelable: true }));
+    await until(() => sec("jrPlan").includes("14:00 일지에서 적은 회의"), "주요 일정에 뜬다");
+    assert.strictEqual(A.$("dayplan_" + todayKey()).value, "", "적은 뒤 칸은 비운다");
+
+    /* 메모: 다른 칸을 눌러 다시 그려도 쓰던 글이 남는다 */
+    A.fill("jrMemo_" + todayKey(), "쓰다 만 메모");
+    A.d.querySelector("#jrPlan .wk-plan .check").click();
+    assert.strictEqual(A.$("jrMemo_" + todayKey()).value, "쓰다 만 메모", "다시 그려도 쓰던 메모가 남는다");
+    A.d.querySelector("#jrPlan .wk-plan .check").click();
+    const add = async (t) => { A.fill("jrMemo_" + todayKey(), t); A.submit("jrForm"); await until(() => sec("jrLines").includes(t), "메모: " + t); };
+    const line = (t) => [...A.d.querySelectorAll("#jrLines .jr-line")].find(l => l.textContent.includes(t));
+    for (const t of ["그냥 메모", "우유 급식 신청 안내", "사물함 스티커 만들기", "친구 문제로 이야기함", "감기로 결석 연락"]) await add(t);
+
+    chg(line("우유").querySelector(".jr-send"), "ann");
+    await until(() => line("우유").querySelector(".jr-to"), "전달사항으로 보냈다");
+    chg(line("사물함").querySelector(".jr-send"), "todo");
+    await until(() => line("사물함").querySelector(".jr-to"), "할 일로 보냈다");
+    chg(line("친구").querySelector(".jr-send"), "consult");
+    await until(() => A.$("jcForm"), "상담은 창에서 학생을 고른다");
+    chg(A.$("jcSid"), A.$("jcSid").options[1].value); A.submit("jcForm");
+    await until(() => !A.$("jcModal") && line("친구").querySelector(".jr-to").textContent.includes("1번"), "상담 민원으로 보냈다");
+    chg(line("감기").querySelector(".jr-send"), "att");
+    await until(() => A.$("jaSid"), "출결 창");
+    chg(A.$("jaSid"), A.$("jaSid").options[2].value);
+    await until(() => A.$("attEd"), "담임 출결의 고르개가 그대로 뜬다");
+    assert.strictEqual(A.$("attMemo").value, "감기로 결석 연락", "메모가 들어가 있다");
+    A.$("attAdd").click();
+    assert(A.$("jaModal"), "사유를 안 고르면 닫히지 않는다");
+    A.d.querySelector('#attEd .att-r [data-v="질병"]').click();
+    assert(A.$("jaModal").contains(A.$("attEd")), "고를 때마다 다시 그려도 창 안이다");
+    A.$("attAdd").click();
+    await until(() => !A.$("jaModal") && line("감기").querySelector(".jr-to"), "출결로 보냈다");
+    assert(!line("그냥").querySelector(".jr-to"), "안 보낸 줄은 보통 메모");
+    if (process.env.DUMP_CLASS) fs.writeFileSync(process.env.DUMP_CLASS + "_journal.html", A.$("nb").outerHTML + A.$("pagebar").outerHTML);
+
+    /* 같은 글: 일지에서 고치면 전달사항도, 전달사항에서 지우면 일지에서는 보통 메모로 */
+    line("우유").querySelector(".jr-tx").click();
+    await until(() => A.d.querySelector("#jrLines .fix-in"), "메모 고치기");
+    inp(A.d.querySelector("#jrLines .fix-in"), "우유 급식 금요일까지");
+    A.d.querySelector("#jrLines .fix-in").dispatchEvent(new A.w.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await until(() => line("금요일까지"), "고친 글");
+    line("금요일까지").querySelector(".jr-to").click();
+    await until(() => A.$("nbTitle").textContent === "담임" && A.text().includes("우유 급식 금요일까지"), "이름표를 누르면 전달사항, 글도 고쳐졌다");
+    [...A.d.querySelectorAll("#classBody .notice-list .todo")].find(l => l.textContent.includes("금요일까지")).querySelector(".del").click();
+    A.sub("consult");
+    await until(() => A.text().includes("친구 문제로 이야기함"), "상담 민원에 있다");
+    A.tab("todo");
+    await until(() => A.$("todoQuad").textContent.includes("사물함 스티커 만들기"), "할 일에 있다");
+    assert(A.$("todoQuad").textContent.includes("일지에서 적은 회의"), "주요 일정은 계획이라 할 일 칸에도 있다");
+    A.go("일지");
+    await until(() => line("금요일까지") && line("금요일까지").querySelector(".jr-send"), "전달사항에서 지우면 보통 메모로 남는다");
+
+    /* 다른 날로 갔다 와도 남고, 저장은 암호문 */
+    A.d.querySelector('#classBody [aria-label="앞 날"]').click();
+    await until(() => A.$("journal").dataset.day < todayKey() && A.$("jrForm") && !A.$("jrLines"), "앞 날은 빈 메모");
+    A.$("jrToday").click();
+    await until(() => A.$("journal").dataset.day === todayKey() && line("그냥"), "오늘로 돌아오면 메모가 그대로");
+    const mk = () => [...store.keys()].find(k => /^desk_memo\/\d{4}_/.test(k) && k.endsWith(todayKey()));
+    await until(mk, "메모 문서 저장");
+    assert(!store.get(mk()).includes("그냥 메모"), "메모는 암호문으로 저장한다");
+
+    /* 수업 기록 = 진도. 시간표로 채운 빈 줄에 적으면 진도표에 생긴다 */
+    let day = todayKey(), row = null;
+    for (let i = 0; i < 14 && !row; i++) {
+      await until(() => A.$("journal").dataset.day === day && A.$("jrForm"), "일지 " + day);
+      row = A.d.querySelector("#jrLessons .jr-les");
+      if (!row) { A.d.querySelector('#classBody [aria-label="다음 날"]').click(); day = A.$("journal").dataset.day; }
+    }
+    assert(row, "두 주 안에 수업 있는 날이 있다");
+    const cls = row.querySelector(".jr-c b").textContent, ta = row.querySelector("textarea");
+    inp(ta, "일지에서 적은 수업 기록"); inp(ta, "일지에서 적은 수업 기록 둘");
+    A.go("수업"); A.sub("prog");
+    const subjBtn = [...A.d.querySelectorAll("#nbSubj button")];
+    let found = false;
+    for (let k = 0; k < Math.max(1, subjBtn.length) && !found; k++) {
+      const b = A.d.querySelectorAll("#nbSubj button")[k]; if (b) b.click();
+      const p = [...A.d.querySelectorAll("#classPick .cpick")].find(x => x.textContent.startsWith(cls)); if (p) p.click();
+      for (const r of [...A.d.querySelectorAll("#pcList .pc-row")].map(x => x.dataset.id)) {
+        A.d.querySelector('#pcList .pc-row[data-id="' + r + '"]').click();
+        if (A.$("leBody").value === "일지에서 적은 수업 기록 둘") { found = A.$("leAt").value === day; break; }
+      }
+    }
+    assert(found, "일지에 적은 수업 기록이 진도의 그날 수업에 있다");
+  }
 
   /* ---------- 끊겨도 스스로 다시 붙는다 ---------- */
   // 전에는 한 번 끊기면 새로고침 전까지 영영 끊긴 채였고, 그동안 "우리 반" 은

@@ -1700,6 +1700,34 @@ table.att-month td.offv { writing-mode: vertical-rl; text-orientation: upright; 
 .gate-auto { font-size: 14px; color: var(--sub); }
 .gate-auto input { accent-color: var(--accent); }
 
+/* ── 일지: 왼쪽 주요 일정과 수업 기록, 오른쪽 메모. 상자 없이 선으로만 나눈다 ── */
+.jr-hd { padding-bottom: 12px; }
+.jr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: stretch; min-height: calc(100% - 46px); }
+.jr-left { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.jr-sec { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.jr-memo { border-left: 1px solid var(--line); padding-left: 24px; }
+.jr-lesl, .jr-lines { list-style: none; margin: 0; padding: 0; }
+.jr-les { display: grid; grid-template-columns: 24px 88px minmax(0, 1fr); gap: 8px; align-items: start; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.jr-p { color: var(--muted); font-variant-numeric: tabular-nums; line-height: 1.6; padding: 4px 0; text-align: center; }
+.jr-c { display: flex; gap: 6px; align-items: baseline; line-height: 1.6; padding: 4px 0; white-space: nowrap; }
+.jr-c .tag { color: var(--muted); }
+.jr-w { min-width: 0; }
+.jr-unit { display: block; color: var(--muted); padding: 4px 8px 0; overflow-wrap: anywhere; }
+.jr-body { display: block; width: 100%; min-height: 0; resize: none; field-sizing: content; line-height: 1.6; padding: 4px 8px; border-radius: 6px; box-shadow: none; }
+.jr-sec > .wk-add input { border-color: var(--faint); }
+.jr-sec > .wk-add input:focus { border-color: var(--accent); }
+.jr-line:hover .del, .jr-line .del:focus-visible { opacity: 1; }
+@media (hover: none) { .jr-line .del { opacity: 1; } }
+.jr-line { display: flex; gap: 8px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.jr-tx { flex: 1; min-width: 0; line-height: 1.6; overflow-wrap: anywhere; }
+.jr-send { flex: none; width: auto; padding: 2px 4px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.jr-to { flex: none; border: 0; cursor: pointer; white-space: nowrap; }
+.jr-quote { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
+@media (max-width: 820px), (orientation: portrait) and (max-width: 1100px) {
+  .jr { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .jr-memo { border-left: 0; padding-left: 0; }
+}
+
 /* ── 위젯으로 깐 동안(앱판, html.wmode) ── 선생님 지시 2026-11-17
    바탕과 위젯 카드만 반투명으로 두어 바탕화면이 비쳐 보인다. 글자와 선은 그대로 진하다.
    비치는 정도는 --w-solid(100% 면 불투명)로, desk.js 의 「투명」 단추가 바꾼다.

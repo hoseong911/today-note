@@ -490,12 +490,16 @@ const YEAR_COLS = ["roster", "collects", "notices", "students", "consults", "les
 const DESK_COLS = [...new Set(Object.values(DOC_MAP).map(p => p[0]))]
   .concat(["desk_att"], YEAR_COLS.map(k => "desk_" + k));
 const RE_ATT = /^y(\d{4})_att_(\d{4}-\d{2}-\d{2})_(.+)$/;
+// 일지 자유 메모: 하루 한 장. 규칙이 이미 열어 둔 desk_memo 에 날짜 이름으로 둔다(내용은 암호문)
+const RE_DAY = /^y(\d{4})_day_(\d{4}-\d{2}-\d{2})$/;
 const RE_YEAR = new RegExp("^y(\\d{4})_(" + YEAR_COLS.join("|") + ")$");
 
 function docPath(key) {
   if (DOC_MAP[key]) return DOC_MAP[key];
   let m = RE_ATT.exec(key);
   if (m) return ["desk_att", m[1] + "_" + m[3] + "_" + m[2]];
+  m = RE_DAY.exec(key);
+  if (m) return ["desk_memo", m[1] + "_" + m[2]];
   m = RE_YEAR.exec(key);
   if (m) return ["desk_" + m[2], m[1]];
   throw new Error("모르는 문서 이름: " + key);
@@ -504,6 +508,8 @@ function docPath(key) {
 function docTags(key) {
   const m = RE_ATT.exec(key);
   if (m) return { year: m[1], room: m[3], date: m[2] };
+  const dm = RE_DAY.exec(key);
+  if (dm) return { year: dm[1], date: dm[2] };
   const y = /^y(\d{4})_/.exec(key);
   return y ? { year: y[1] } : {};
 }
@@ -548,7 +554,7 @@ const plainDocs = SPECS.map((sp) => {
   d.sliceJson = JSON.stringify(sp.pick());
   return d;
 });
-const docs = { roster: null, collects: null, notices: null, att: null, students: null, consults: null, lessons: null, works: null };
+const docs = { roster: null, collects: null, notices: null, att: null, students: null, consults: null, lessons: null, works: null, day: null };
 const encDocs = () => Object.values(docs).filter(Boolean);
 const allDocs = () => [C, ...plainDocs, ...encDocs()];
 const sameBody = (a, b) => !!a && !!b && (a.c ? a.c === b.c : a.at === b.at);
@@ -711,11 +717,19 @@ function ensureAtt(day, cls) {
   docs.att = makeDoc(`y${yearOpen}_att_${day}_${c}`, { enc: true, makeDefault: () => ({ marks: {} }) });
   attach(docs.att);
 }
+/* 일지 한 장을 연다. 학년도는 그 날짜의 학년도라, 수첩이 보는 학년도를 바꿔도 같은 날 메모가 나온다. */
+function ensureDay(day) {
+  const key = `y${academicYear(parseDate(day))}_day_${day}`;
+  if (docs.day && docs.day.key === key) return;
+  if (docs.day) closeDoc(docs.day);
+  docs.day = makeDoc(key, { enc: true, makeDefault: () => ({ lines: [] }) });
+  attach(docs.day);
+}
 function openYearDocs() {
   const y = state.year.current;
   if (yearOpen === y) return;
   for (const d of encDocs()) closeDoc(d);
-  yearOpen = y; attDay = ""; attCls = ""; docs.att = null; pickedCls = "";
+  yearOpen = y; attDay = ""; attCls = ""; docs.att = null; docs.day = null; pickedCls = "";
   attCache.clear(); attLoaded = "";
   docs.roster = makeDoc(`y${y}_roster`, { enc: true, makeDefault: () => ({ classes: {} }) });
   docs.collects = makeDoc(`y${y}_collects`, { enc: true, makeDefault: () => ({ items: [] }) });
@@ -1016,6 +1030,7 @@ let arranging = false, curPage = 1;
 /* 교무수첩 장(선생님 지시 2026-11-13): 1장은 대시보드, 그 뒤로 수업, 담임, 업무가 각각 화면 하나.
    장마다 위에서 작은 페이지(탭)를 넘긴다. 위젯 배치(장 추가, 끌어 옮기기)는 대시보드 장에서만 한다. */
 const NB = [
+  { key: "day", name: "일지", tabs: [] },
   { key: "lesson", name: "수업", tabs: [["prog", "진도"], ["student", "학생"], ["att", "출결"]] },
   { key: "home", name: "담임", tabs: [["att", "출결"], ["col", "수합"], ["ann", "전달사항"], ["student", "학생"], ["consult", "상담 민원"]] },
   { key: "work", name: "업무", tabs: [["plan", "계획과 업무"], ["todo", "할 일"]] },
@@ -2821,6 +2836,7 @@ function softClass() {
   const a = document.activeElement;
   const typing = a && $("classBody").contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
   const ks = keyStateNow();
+  if (typing) jourLate = true;
   if (!typing && !(ks === lastKs && (ks === "none" || ks === "locked" || ks === "recovery"))) renderNb();
 }
 let lastKs = "";
@@ -2852,7 +2868,7 @@ function renderNb() {
   if (!nb) { if (keyStateNow() === "locked") tryKeep(); homeTodos(); return; }
   const ks = keyStateNow(), open = ks === "open";
   lastKs = ks;
-  const tab = nbTab[nb.key], usesCls = nb.key !== "work";
+  const tab = nbTab[nb.key], usesCls = nb.key === "lesson" || nb.key === "home";
   if (open && nb.key === "lesson" && docs.lessons && docs.lessons.ready) {
     if (!subjAuto) { subjAuto = true; autoPickLesson(true); }          // 처음 열 때 지금(또는 다음) 수업 과목
     if (tab === "att" && !attAuto) autoPickLesson();
@@ -2870,7 +2886,7 @@ function renderNb() {
   $("classPick").hidden = !(open && list.length > 1);
   if (open && list.length > 1) renderPick(list, pick, nb.key === "lesson" && tab === "prog");
   const seg = $("nbSeg");
-  seg.hidden = !open;
+  seg.hidden = !open || !nb.tabs.length;
   seg.parentElement.hidden = !open;   // 잠겨 있으면 탭 줄(과 그 밑줄)째 숨긴다
   seg.replaceChildren(...nb.tabs.map(([k, name]) => h("button", {
     type: "button", "data-tab": k, "aria-pressed": String(k === tab), text: name,
@@ -2898,6 +2914,13 @@ function renderNb() {
   const head = [rollover, banner, hcNote].filter(Boolean);
   const wrap = (kids) => body.replaceChildren(...[...head, ...kids].filter(Boolean));   // 빈 자리(null)가 "null" 글자로 찍히지 않게
   const cols = (kids) => wrap([h("div", { class: "book-cols" }, ...kids.filter(Boolean))]);
+  if (nb.key === "day") {
+    ensureDay(jourDate());
+    if (cfg().homeroom) ensureAtt(jourDate(), cfg().homeroom);
+    if ([docs.works, docs.lessons, docs.notices, docs.consults, docs.roster].some(d => d.broken)) { wrap(note("일부 기록을 풀지 못했습니다. 페이지를 새로고침한 뒤 다시 열어 주세요. 기록은 그대로 있습니다.")); return; }
+    if ([docs.works, docs.lessons, docs.notices, docs.consults, docs.roster].some(d => !d.ready)) { wrap(note("기록을 여는 중입니다.")); return; }
+    keepTyping(() => wrap(journalView())); return;
+  }
   if (nb.key === "work") {
     if (tab === "todo") { wrap([]); if (TODO_CARD) body.append(TODO_CARD); return; }
     if (!bookReady()) { wrap(note("기록을 여는 중입니다.")); return; }
@@ -2964,7 +2987,8 @@ function attDelEntry(A, sid, i) {
   if (cur.length) marks[sid] = cur; else delete marks[sid];
   saveEnc(A);
 }
-function attEditor(st, A, day = attDate(), cls = picked()) {
+// done 을 넘기면(일지의 창) 저장하거나 닫을 때 그것을 부른다.
+function attEditor(st, A, day = attDate(), cls = picked(), done = null) {
   if (!attDraft) attDraft = blankDraft();
   const d = attDraft, marks = marksOf(A);
   const list = entriesOf(A.value, st.id);
@@ -2972,7 +2996,7 @@ function attEditor(st, A, day = attDate(), cls = picked()) {
   const fixingOne = d.i >= 0;
   const multi = d.k === "결과", noP = d.k === "결석";
   // 고를 때마다 renderNb() 로 장을 통째로 다시 그리면 한 달 표가 깜빡인다. 고르개 상자만 갈아 끼운다.
-  const redraw = () => { const box = document.getElementById("attEd"); if (box) box.replaceWith(attEditor(st, A, day, cls)); else renderNb(); };
+  const redraw = () => { const box = document.getElementById("attEd"); if (box) box.replaceWith(attEditor(st, A, day, cls, done)); else renderNb(); };
   const pick = (c, items, cur, on, off) => h("div", { class: "seg att-pick " + c }, ...items.map(([v, t]) => h("button", {
     type: "button", "data-v": String(v), "aria-pressed": String(cur(v)), text: t, disabled: off ? true : null,
     onclick: off ? null : () => { on(v); redraw(); } })));
@@ -2987,11 +3011,12 @@ function attEditor(st, A, day = attDate(), cls = picked()) {
     if (d.i >= 0 && d.i < cur.length) cur[d.i] = one; else cur.push(one);
     marks[st.id] = cur;
     attEdit = ""; attDraft = null;
-    saveEnc(A); renderNb();
+    saveEnc(A); if (done) done(true); renderNb();
   };
   const remove = (i) => {
     attDelEntry(A, st.id, i);
     if (d.i === i) attDraft = blankDraft(); else if (d.i > i) d.i -= 1;
+    if (done) redraw();
     renderNb();
   };
   const pickOne = (e, i) => { attDraft = d.i === i ? blankDraft() : draftOf(e, i); redraw(); };
@@ -2999,7 +3024,7 @@ function attEditor(st, A, day = attDate(), cls = picked()) {
     hd("h4", (nbKey() === "lesson" ? cls + " " : "") + who(st), [
       h("span", { class: "hd-note", text: mdw(day) }), err,
       h("button", { class: "btn small", type: "button", id: "attAdd", text: fixingOne ? "저장" : "추가", "aria-label": fixingOne ? "출결 고치기" : "출결 추가", onclick: save }),
-      h("button", { class: "text-btn", type: "button", text: "닫기", onclick: () => { attEdit = ""; attDraft = null; renderNb(); } })], "", "att-ed-head"),
+      h("button", { class: "text-btn", type: "button", text: "닫기", onclick: () => { attEdit = ""; attDraft = null; if (done) done(false); renderNb(); } })], "", "att-ed-head"),
     // 기록이 없어도 목록 자리는 둔다. 비워 두면 아래 네 줄이 위로 올라붙어 한 건 적는 순간 내려앉는다.
     h("ul", { class: "att-ed-list" }, ...list.map((e, i) => h("li", { class: "att-ed-item click " + e.k + (d.i === i ? " fixing" : ""),
       "aria-pressed": String(d.i === i), onclick: () => pickOne(e, i) },
@@ -4879,7 +4904,7 @@ async function loadGcalMonth(ym) {
   gcalMonths.set(ym, []);
   const [y, m] = ym.split("-").map(Number);
   const end = m === 12 ? `${y + 1}-01-01` : `${y}-${pad(m + 1)}-01`;
-  try { gcalMonths.set(ym, GCal.byDay(await listPicked(keep.token, { start: ym + "-01", end, max: 250 }))); renderNb(); }
+  try { gcalMonths.set(ym, GCal.byDay(await listPicked(keep.token, { start: ym + "-01", end, max: 250 }))); renderNbSoft(); }
   catch (e) { gcalMonths.delete(ym); }
 }
 
@@ -4918,7 +4943,7 @@ async function planSync() {
     if (expired(e)) GCal.forgetToken();
   } finally {
     planBusy = false;
-    renderNb(); if (setOpen) renderSet();
+    renderNbSoft(); if (setOpen) renderSet();
     if (planAgain) { planAgain = false; planSyncSoon(); }
   }
 }
@@ -4943,7 +4968,7 @@ function planStatus(pre = "") {
 
 /* 칸을 누르면 그 칸에 적는 줄이 열린다(월간 칸이면 "mo", 주간 칸이면 "wk"). 머리줄 + 아이콘도 같은 일을 한다(오늘, 고른 날). */
 let planOpen = { d: "", where: "" };
-const planInId = (d, where) => (where === "mo" ? "moplan_" : where === "wg" ? "wgplan_" : "plan_") + d;
+const planInId = (d, where) => (where === "mo" ? "moplan_" : where === "wg" ? "wgplan_" : where === "day" ? "dayplan_" : "plan_") + d;
 function openPlanEdit(d, where) {
   planOpen = { d, where };
   if (where === "mo") { monthPick = d; weekMon = rowMonday(d); }
@@ -4964,6 +4989,7 @@ function planInput(d, where, label) {
   return h("form", { class: "wk-add", onsubmit: (e) => {
     e.preventDefault();
     const t = input.value.trim(); if (!t) return;
+    input.value = "";
     planAdd(d, t);
     const again = $(id); if (again) again.focus();
   } }, input);
@@ -4972,32 +4998,222 @@ const isEditing = (d, where) => planOpen.d === d && planOpen.where === where;
 const tapOpen = (d, where) => (e) => { if (!e.target.closest("button, input, form, a")) openPlanEdit(d, where); };
 
 /* 하루 칸: 학사 일정, D-day, 구글 일정, 업무 기한(보기만)과 내 계획(적고, 체크, 지우기). */
-function dayPanel(d, label, opts = {}) {
-  const W = docs.works, today = todayKey(), off = offName(d);
-  const ev = [
+function dayEvs(d) {
+  return [
     ...(state.cal || []).filter(x => x.d === d).map(x => h("li", { class: "wk-ev wk-cal" + (OFF_RE.test(x.name) ? " wk-off" : "") }, h("span", { class: "tag", text: "학사" }), x.name)),
     ...state.ddays.filter(x => x.date === d).map(x => h("li", { class: "wk-ev wk-dday" }, h("span", { class: "tag", text: "D-day" }), x.title)),
     ...gcalOn(d).map(x => h("li", { class: "wk-ev wk-gcal" }, h("span", { class: "tag", text: x.allDay ? "종일" : x.time }), x.title)),
-    ...W.value.items.filter(x => x.due === d).map(x => h("li", { class: "wk-ev wk-due" + (x.done ? " done" : "") }, h("span", { class: "tag", text: "기한" }), x.title)),
+    ...docs.works.value.items.filter(x => x.due === d).map(x => h("li", { class: "wk-ev wk-due" + (x.done ? " done" : "") }, h("span", { class: "tag", text: "기한" }), x.title)),
   ];
-  const mine = dayPlans(d);
+}
+// where 가 "day"(일지)면 하루만 보므로 여러 날 걸친 계획도 늘 글을 적는다
+function dayPlanList(d, label, where) {
+  return h("ul", { class: "wk-plan" }, ...dayPlans(d).map(p => {
+    const s = where === "day" ? { cls: "", head: true } : planSpan(p, d, 1);
+    if (!s.head) return h("li", { class: "mo-ev plan" + (p.done ? " done" : "") + s.cls, title: p.text });
+    const chk = h("button", { class: "check", type: "button", "aria-pressed": String(!!p.done), "aria-label": p.done ? "완료 해제" : "완료", onclick: () => planToggle(p) });
+    chk.innerHTML = CHECK;
+    const key = "plan:" + p.id + ":" + where;
+    return h("li", { class: "todo" + (p.done ? " done" : "") + (fixing(key) ? " fixing" : "") }, chk,
+      fixing(key) ? h("form", { class: "wk-add", onsubmit: (e) => e.preventDefault() }, planFixInput(p, key, label))
+        : fixText("todo-text", planText(p), null, key, planText(p), planFixOpen),
+      fixing(key) ? null : timeBtn(p.t, (v) => planTime(p, v)),
+      p.done && !fixing(key) ? killBtn("del", () => planDel(p)) : null);
+  }));
+}
+function dayPanel(d, label, opts = {}) {
+  const today = todayKey(), off = offName(d), ev = dayEvs(d);
   return h("section", { class: "wk-day" + (d === today ? " today" : "") + (off ? " wk-offday" : "") + (isEditing(d, "wk") ? " editing" : ""), "data-day": d,
     "aria-label": label + " 칸, 누르면 적습니다", onclick: tapOpen(d, "wk") },
     h("h4", { class: "wk-head" }, ...opts.head, d === today ? h("span", { class: "tag", text: "오늘" }) : null),
     isEditing(d, "wk") ? planInput(d, "wk", label) : null,
     ev.length ? h("ul", { class: "wk-evs" }, ...ev) : null,
-    h("ul", { class: "wk-plan" }, ...mine.map(p => {
-      const s = planSpan(p, d, 1);
-      if (!s.head) return h("li", { class: "mo-ev plan" + (p.done ? " done" : "") + s.cls, title: p.text });
-      const chk = h("button", { class: "check", type: "button", "aria-pressed": String(!!p.done), "aria-label": p.done ? "완료 해제" : "완료", onclick: () => planToggle(p) });
-      chk.innerHTML = CHECK;
-      const key = "plan:" + p.id + ":wk";
-      return h("li", { class: "todo" + (p.done ? " done" : "") + (fixing(key) ? " fixing" : "") }, chk,
-        fixing(key) ? h("form", { class: "wk-add", onsubmit: (e) => e.preventDefault() }, planFixInput(p, key, label))
-          : fixText("todo-text", planText(p), null, key, planText(p), planFixOpen),
-        fixing(key) ? null : timeBtn(p.t, (v) => planTime(p, v)),
-        p.done && !fixing(key) ? killBtn("del", () => planDel(p)) : null);
-    })));
+    dayPlanList(d, label, "wk"));
+}
+
+/* ---------- 일지: 종이 교무수첩처럼 하루 한 쪽 ----------
+   주요 일정은 업무 계획(docs.works.plan), 수업 기록은 진도(docs.lessons)를 그 자리에서 읽고 쓴다. 베끼지 않는다.
+   일지만의 자료는 자유 메모뿐이다: docs.day = { lines: [{ id, text, to, rid, cls, sid }], wx }.
+   메뉴로 보낸 줄은 to(메뉴)와 rid(그 기록의 id)로 이어 두 곳에서 같은 글을 본다. 그 메뉴에서 지우면 보통 메모로 돌아온다. */
+let jourDay = "", jourLate = false;                  // jourDay 가 비면 오늘
+const jourDate = () => jourDay || todayKey();
+function jourGo(d) { jourDay = d === todayKey() ? "" : d; fix = null; renderNb(); }
+const nbTyping = () => { const a = document.activeElement; return !!a && $("classBody").contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); };
+// 뒤에서 저절로 다시 그리는 일이 일지에 적는 중인 글을 끊지 않게, 손을 뗄 때까지 미룬다
+function renderNbSoft() { if (nbKey() === "day" && nbTyping()) jourLate = true; else renderNb(); }
+$("classBody").addEventListener("focusout", () => setTimeout(() => {
+  if (jourLate && nbKey() === "day" && !nbTyping()) { jourLate = false; renderNb(); }
+}, 0));
+// 다른 칸을 눌러 다시 그려도 아직 안 넣은 글과 커서를 지킨다(같은 날일 때만: id 에 날짜가 들어 있다)
+function keepTyping(draw) {
+  const a = document.activeElement, act = a && $("classBody").contains(a) && a.id ? { id: a.id, s: a.selectionStart, e: a.selectionEnd } : null;
+  const kept = [...$("classBody").querySelectorAll(".jr-memo-in, [id^=dayplan_]")].filter(x => x.value).map(x => [x.id, x.value]);
+  jourLate = false;
+  draw();
+  for (const [id, v] of kept) { const el = $(id); if (el) el.value = v; }
+  const el = act && $(act.id);
+  if (el && el !== document.activeElement) { el.focus(); try { el.setSelectionRange(act.s, act.e); } catch (e) {} }
+}
+
+/* 그날 수업: 진도표에 있는 것, 없는 교시는 시간표로 채운 빈 줄(ghost). 빈 줄은 처음 적을 때 진도표에 넣는다.
+   이번 주는 주간 시간표, 다른 주는 기초 시간표(없으면 주간 시간표). */
+function jourLessons(d) {
+  const out = docs.lessons.value.items.filter(x => x.at === d);
+  const di = dayIdx(parseDate(d));
+  if (di >= 0 && !offName(d)) {
+    const base = rowMonday(d) !== rowMonday(todayKey()) && baseFilled();
+    const row = base ? state.baseTT[di] : state.ttExample ? [] : state.tt[di], sj = (base ? state.baseSubj : state.ttSubj)[di] || [];
+    const classes = new Set([...lessonClasses(), ...mySubjects().flatMap(s => s.classes)]);
+    row.forEach((c, i) => {
+      c = String(c || "").trim();
+      if (!classes.has(c) || out.some(x => x.period === i + 1)) return;
+      const one = subjOfCls(c);
+      out.push({ id: "", cls: c, subj: sj[i] || (one.length === 1 ? one[0] : ""), at: d, period: i + 1, unit: "", plan: "", body: "", hw: "", clId: "", ghost: true });
+    });
+  }
+  return out.sort((a, b) => a.period - b.period);
+}
+function jourLessonRow(s) {
+  const D = docs.lessons, unit = unitOf(s), many = mySubjects().length > 1;
+  const ta = h("textarea", { class: "jr-body", id: `jr_${s.at}_${s.period}_${s.cls}`, rows: "1", maxlength: "2000", "aria-label": `${s.period}교시 ${s.cls} 수업 기록`,
+    oninput: () => {
+      if (s.ghost) { if (!ta.value.trim()) return; delete s.ghost; s.id = uid(); D.value.items.push(s); }
+      const x = D.value.items.find(y => y.id === s.id); if (!x) return;
+      x.body = ta.value; saveEnc(D);
+    } });
+  ta.value = s.body || "";
+  return h("li", { class: "jr-les", "data-period": String(s.period) },
+    h("span", { class: "jr-p", text: String(s.period) }),
+    h("span", { class: "jr-c" }, h("b", { text: s.cls }), many && s.subj ? h("span", { class: "tag", text: s.subj }) : null),
+    h("div", { class: "jr-w" }, unit ? h("span", { class: "jr-unit", text: unit }) : null, ta));
+}
+
+const JOUR_TO = { todo: "할 일", ann: "전달사항", consult: "상담 민원", att: "출결" };
+/* 보낸 줄이 가리키는 기록. { text, set(글) } 이고 그 메뉴에서 지워졌으면 null. 출결은 글이 아니라 있는지만 본다. */
+function jourLink(x, d) {
+  if (x.to === "todo") {
+    const t = state.todos.find(y => y.id === x.rid);
+    return t ? { text: t.text, set: (v) => { t.text = v.slice(0, 200); save(); renderTodos(); } } : null;
+  }
+  if (x.to === "ann" || x.to === "consult") {
+    const D = x.to === "ann" ? docs.notices : docs.consults, k = x.to === "ann" ? "text" : "body";
+    const t = D.value.items.find(y => y.id === x.rid);
+    return t ? { text: t[k] || x.text, cls: t.cls, sid: t.sid, set: (v) => { t[k] = v; saveEnc(D); } } : null;
+  }
+  if (x.to === "att") {
+    if (!docs.att || !docs.att.ready || attDay !== d || attCls !== x.cls) return { text: x.text, cls: x.cls, sid: x.sid };
+    return entriesOf(docs.att.value, x.sid).length ? { text: x.text, cls: x.cls, sid: x.sid } : null;
+  }
+  return null;
+}
+function jourOpen(to) {
+  const key = to === "todo" ? "work" : "home";
+  nbTab[key] = to;
+  gotoPage(dashPages() + 1 + NB.findIndex(b => b.key === key));
+}
+function jourSend(x, to) {
+  const D = docs.day, link = (o) => { Object.assign(x, { to, rid: "", cls: "", sid: "" }, o); saveEnc(D); };
+  if (to === "todo") {
+    const id = uid();
+    state.todos.push({ id, text: x.text.slice(0, 200), done: false, q: 3 });
+    save(); renderTodos(); link({ rid: id });
+  } else if (to === "ann") {
+    const id = uid();
+    docs.notices.value.items.push({ id, text: x.text, done: false, cls: cfg().homeroom });
+    saveEnc(docs.notices); link({ rid: id });
+  } else if (to === "consult") { jourConsult(x, link); return; }
+  else if (to === "att") { jourAtt(x, link); return; }
+  renderNb(); toast(JOUR_TO[to] + "에 넣었습니다");
+}
+const stuOpts = (cls) => [h("option", { value: "", text: "학생 없음" }), ...rosterOf(cls).map(s => h("option", { value: s.id, text: who(s) }))];
+function jourConsult(x, link) {
+  const day = jourDate(), sel = (id, list) => h("select", { id }, ...list.map(k => h("option", { value: k, text: k })));
+  const kindIn = sel("jcKind", KINDS), whoIn = sel("jcWho", WHOS);
+  const clsIn = h("select", { id: "jcCls" }, h("option", { value: "", text: "반 없음" }), ...cardClasses().map(c => h("option", { value: c, text: classLabel(c) })));
+  clsIn.value = cfg().homeroom || "";
+  const sidIn = h("select", { id: "jcSid" });
+  const fill = () => sidIn.replaceChildren(...stuOpts(clsIn.value));
+  clsIn.addEventListener("change", fill); fill();
+  const form = h("form", { class: "book-form", id: "jcForm", onsubmit: (e) => {
+    e.preventDefault();
+    const id = uid();
+    docs.consults.value.items.unshift({ id, at: day, kind: kindIn.value, who: whoIn.value, cls: clsIn.value, sid: sidIn.value, title: "", body: x.text, action: "", done: false });
+    saveEnc(docs.consults); link({ rid: id });
+    closeModal("jcModal"); renderNb(); toast("상담 민원에 넣었습니다");
+  } },
+    h("p", { class: "jr-quote", text: x.text }),
+    h("div", { class: "form-grid" }, field("종류", kindIn), field("대상", whoIn), field("반", clsIn), field("학생", sidIn)));
+  openModal({ id: "jcModal", title: "상담 민원에 넣기", form, saveLabel: "상담 민원에 넣기", saveId: "jcSave" });
+}
+/* 출결은 담임 반 학생을 고르면 담임 출결의 고르개가 그대로 뜬다. 메모 칸에 이 줄이 들어가 있다. */
+function jourAtt(x, link) {
+  const day = jourDate(), cls = cfg().homeroom, A = docs.att;
+  const sidIn = h("select", { id: "jaSid" }, ...stuOpts(cls)), box = h("div");
+  sidIn.addEventListener("change", () => {
+    const st = stuOf(cls, sidIn.value);
+    attDraft = { ...blankDraft(), memo: x.text.slice(0, 60) };
+    box.replaceChildren(...(st ? [attEditor(st, A, day, cls, (ok) => { if (ok) { link({ cls, sid: st.id }); toast("출결에 넣었습니다"); } closeModal("jaModal"); })] : []));
+  });
+  const form = h("form", { class: "book-form", id: "jaForm", onsubmit: (e) => e.preventDefault() },
+    h("p", { class: "jr-quote", text: x.text }), field("학생", sidIn), box);
+  openModal({ id: "jaModal", title: "출결에 넣기", form, action: null });
+}
+
+function jourMemoRow(x, d) {
+  const D = docs.day, L = jourLink(x, d), key = "jour:" + x.id, text = L ? L.text : x.text;
+  const st = L && L.sid ? stuOf(L.cls, L.sid) : null;
+  const max = L && (x.to === "todo" || x.to === "ann") ? 200 : 500;
+  const attOk = cfg().homeroom && docs.att && docs.att.ready && attDay === d && rosterOf(cfg().homeroom).length;
+  const send = h("select", { class: "jr-send", "aria-label": "메뉴로 보내기", onchange: (e) => { const to = e.target.value; e.target.value = ""; if (to) jourSend(x, to); } },
+    h("option", { value: "", text: "보내기" }),
+    ...Object.keys(JOUR_TO).filter(k => k === "ann" ? cfg().homeroom : k === "att" ? attOk : true).map(k => h("option", { value: k, text: JOUR_TO[k] })));
+  return h("li", { class: "jr-line" + (fixing(key) ? " fixing" : ""), "data-id": x.id },
+    fixing(key) ? fixInput(key, text, max, "메모", (v) => { x.text = v; if (L && L.set) L.set(v); saveEnc(D); renderNb(); }, renderNb)
+      : fixText("jr-tx", text, null, key, text, renderNb),
+    fixing(key) ? null : L ? h("button", { class: "tag cls jr-to", type: "button", "aria-label": JOUR_TO[x.to] + " 메뉴 열기", text: JOUR_TO[x.to] + (st ? " " + who(st) : ""), onclick: () => jourOpen(x.to) }) : send,
+    fixing(key) ? null : h("button", { class: "del", type: "button", text: "×", "aria-label": "메모 지우기",
+      onclick: () => undoable(docBack(D), () => { D.value.lines = D.value.lines.filter(y => y.id !== x.id); saveEnc(D); renderNb(); }, "메모를 지웠습니다") }));
+}
+function jourMemo(d) {
+  const D = docs.day;
+  if (D.broken) return [noneLine("이 날 메모를 풀지 못했습니다. 페이지를 새로고침해 주세요.")];
+  if (!D.ready) return [noneLine("메모를 여는 중입니다.")];
+  if (!Array.isArray(D.value.lines)) D.value.lines = [];
+  const id = "jrMemo_" + d;
+  const inp = h("input", { type: "text", class: "jr-memo-in", id, maxlength: "500", autocomplete: "off", "aria-label": "메모 적기" });
+  return [
+    D.value.lines.length ? h("ul", { class: "jr-lines", id: "jrLines" }, ...D.value.lines.map(x => jourMemoRow(x, d))) : null,
+    h("form", { class: "wk-add", id: "jrForm", onsubmit: (e) => {
+      e.preventDefault();
+      const t = inp.value.trim(); if (!t) return;
+      inp.value = "";
+      D.value.lines.push({ id: uid(), text: t });
+      if (!D.value.wx && d === todayKey()) D.value.wx = nowWx();
+      saveEnc(D); renderNb();
+      const again = $(id); if (again) again.focus();
+    } }, inp),
+  ].filter(Boolean);
+}
+const nowWx = () => wx && !wx.err ? wxKind(wx.code).t : "";
+function journalView() {
+  const d = jourDate(), today = todayKey(), dt = parseDate(d), label = `${dt.getMonth() + 1}월 ${dt.getDate()}일`;
+  const les = jourLessons(d), ev = dayEvs(d);
+  const sky = (docs.day.ready && docs.day.value.wx) || (d === today ? nowWx() : "");
+  const go = h("input", { type: "date", id: "jrDate", value: d, "aria-label": "날짜 고르기", onchange: (e) => { if (e.target.value) jourGo(e.target.value); } });
+  return [
+    hd("h3", `${label} ${WD[dt.getDay()]}요일`, [
+      h("div", { class: "att-nav" }, navBtn("앞 날", CHEV_L, () => jourGo(addDaysIso(d, -1))), go, navBtn("다음 날", CHEV_R, () => jourGo(addDaysIso(d, 1)))),
+      d === today ? null : h("button", { class: "text-btn", type: "button", id: "jrToday", text: "오늘", onclick: () => jourGo(today) }),
+      sky ? h("span", { class: "hd-note", id: "jrWx", text: sky }) : null], "", "jr-hd"),
+    h("div", { class: "jr", id: "journal", "data-day": d },
+      h("div", { class: "jr-left" },
+        h("section", { class: "jr-sec", id: "jrPlan" }, hd("h4", "주요 일정"),
+          ev.length ? h("ul", { class: "wk-evs" }, ...ev) : null,
+          dayPlanList(d, label, "day"), planInput(d, "day", label)),
+        h("section", { class: "jr-sec", id: "jrLessons" }, hd("h4", "수업 기록"),
+          les.length ? h("ul", { class: "jr-lesl" }, ...les.map(jourLessonRow)) : noneLine("수업이 없습니다."))),
+      h("section", { class: "jr-sec jr-memo", id: "jrMemo" }, hd("h4", "메모"), ...jourMemo(d))),
+  ];
 }
 
 /* 업무 장 주간 계획(선생님 지시 2026-11-13). 월~금 다섯 칸. */
