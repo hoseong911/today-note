@@ -492,6 +492,9 @@ const DESK_COLS = [...new Set(Object.values(DOC_MAP).map(p => p[0]))]
 const RE_ATT = /^y(\d{4})_att_(\d{4}-\d{2}-\d{2})_(.+)$/;
 // 일지 자유 메모: 하루 한 장. 규칙이 이미 열어 둔 desk_memo 에 날짜 이름으로 둔다(내용은 암호문)
 const RE_DAY = /^y(\d{4})_day_(\d{4}-\d{2}-\d{2})$/;
+// 규칙이 이미 열어 둔 두 컬렉션에 문서를 더 둔다. 연락처와 계정은 학년도가 바뀌어도 이어 쓴다(all)
+const RE_BOOK = /^y(\d{4})_book_(kids|work)$/;
+const BOOK_COL = { kids: "desk_students", work: "desk_works" };
 const RE_YEAR = new RegExp("^y(\\d{4})_(" + YEAR_COLS.join("|") + ")$");
 
 function docPath(key) {
@@ -500,6 +503,9 @@ function docPath(key) {
   if (m) return ["desk_att", m[1] + "_" + m[3] + "_" + m[2]];
   m = RE_DAY.exec(key);
   if (m) return ["desk_memo", m[1] + "_" + m[2]];
+  m = RE_BOOK.exec(key);
+  if (m) return [BOOK_COL[m[2]], m[1] + "_book"];
+  if (key === "all_book") return ["desk_works", "all_book"];
   m = RE_YEAR.exec(key);
   if (m) return ["desk_" + m[2], m[1]];
   throw new Error("모르는 문서 이름: " + key);
@@ -554,7 +560,7 @@ const plainDocs = SPECS.map((sp) => {
   d.sliceJson = JSON.stringify(sp.pick());
   return d;
 });
-const docs = { roster: null, collects: null, notices: null, att: null, students: null, consults: null, lessons: null, works: null, day: null };
+const docs = { roster: null, collects: null, notices: null, att: null, students: null, consults: null, lessons: null, works: null, kids: null, books: null, keep: null, day: null };
 const encDocs = () => Object.values(docs).filter(Boolean);
 const allDocs = () => [C, ...plainDocs, ...encDocs()];
 const sameBody = (a, b) => !!a && !!b && (a.c ? a.c === b.c : a.at === b.at);
@@ -718,10 +724,11 @@ function ensureAtt(day, cls) {
   attach(docs.att);
 }
 /* 일지 한 장을 연다. 학년도는 그 날짜의 학년도라, 수첩이 보는 학년도를 바꿔도 같은 날 메모가 나온다. */
+const dayKeyOf = (day) => `y${academicYear(parseDate(day))}_day_${day}`;
 function ensureDay(day) {
-  const key = `y${academicYear(parseDate(day))}_day_${day}`;
+  const key = dayKeyOf(day);
   if (docs.day && docs.day.key === key) return;
-  if (docs.day) closeDoc(docs.day);
+  if (docs.day) { if (docs.day.ready) dayCache.set(docs.day.key, docs.day.value.lines || []); closeDoc(docs.day); }
   docs.day = makeDoc(key, { enc: true, makeDefault: () => ({ lines: [] }) });
   attach(docs.day);
 }
@@ -738,6 +745,9 @@ function openYearDocs() {
   docs.consults = makeDoc(`y${y}_consults`, { enc: true, makeDefault: () => ({ items: [] }) });
   docs.lessons = makeDoc(`y${y}_lessons`, { enc: true, makeDefault: () => ({ items: [] }) });
   docs.works = makeDoc(`y${y}_works`, { enc: true, makeDefault: () => ({ items: [] }) });
+  docs.kids = makeDoc(`y${y}_book_kids`, { enc: true, makeDefault: () => ({ roll: {}, evals: [], logs: [] }) });
+  docs.books = makeDoc(`y${y}_book_work`, { enc: true, makeDefault: () => ({ meets: [], budgets: [], trains: [] }) });
+  docs.keep = makeDoc("all_book", { enc: true, makeDefault: () => ({ contacts: [], accounts: [] }) });
   for (const d of encDocs()) if (d !== docs.att) attach(d);
   ensureAtt(todayKey());
 }
@@ -824,6 +834,7 @@ async function lockNow() {
   await Promise.all(sending);
   dataKey = null; recoveryToShow = null;
   for (const d of encDocs()) { d.value = null; d.ready = false; }
+  dayCache.clear(); showPw = false;
   renderClass();
   if (setOpen) renderSet();
 }
@@ -922,7 +933,7 @@ function gcalPickBlock() {
     state.gcalPick = next;
     save(true);
     gcalMonths.clear();
-    gcalLoad().then(() => { renderGcal(); renderNb(); });
+    gcalLoad().then(() => { renderGcal(); renderNbSoft(); });
     renderSet();
   };
   return setBlock(["가져올 캘린더", h("button", { class: "text-btn", type: "button", id: "gcalCalsReload", text: "목록 새로 받기", onclick: () => { gcalCals = null; loadGcalCals(); } })], [
@@ -951,7 +962,7 @@ function planCalBlock() {
         if (c.id === cur) return;
         state.gcalCal = c.id; save(true);
         planEdit(() => { W.value.plan = detachAll(plansOf(), Date.now()); });
-        gcalMonths.clear(); gcalLoad().then(() => { renderGcal(); renderNb(); });
+        gcalMonths.clear(); gcalLoad().then(() => { renderGcal(); renderNbSoft(); });
         renderSet();
       } });
       return h("label", { class: "gcal-pick" + (on ? " on" : "") }, box,
@@ -1030,12 +1041,12 @@ let arranging = false, curPage = 1;
 /* 교무수첩 장(선생님 지시 2026-11-13): 1장은 대시보드, 그 뒤로 수업, 담임, 업무가 각각 화면 하나.
    장마다 위에서 작은 페이지(탭)를 넘긴다. 위젯 배치(장 추가, 끌어 옮기기)는 대시보드 장에서만 한다. */
 const NB = [
-  { key: "day", name: "일지", en: "JOURNAL", tabs: [] },
-  { key: "lesson", name: "수업", en: "CLASS", tabs: [["prog", "진도"], ["student", "학생"], ["att", "출결"]] },
-  { key: "home", name: "담임", en: "HOMEROOM", tabs: [["att", "출결"], ["col", "수합"], ["ann", "전달사항"], ["student", "학생"], ["consult", "상담 민원"]] },
-  { key: "work", name: "업무", en: "WORK", tabs: [["plan", "계획과 업무"], ["todo", "할 일"]] },
+  { key: "day", name: "일지", en: "JOURNAL", tabs: [["day", "DAILY"], ["week", "WEEKLY"], ["month", "MONTHLY"]] },
+  { key: "lesson", name: "수업", en: "CLASS", tabs: [["prog", "진도"], ["student", "학생"], ["att", "출결"], ["eval", "평가"]] },
+  { key: "home", name: "담임", en: "HOMEROOM", tabs: [["att", "출결"], ["col", "수합"], ["ann", "전달사항"], ["student", "학생"], ["roll", "명렬표"], ["eval", "평가"], ["log", "누가 기록"], ["consult", "상담 민원"]] },
+  { key: "work", name: "업무", en: "WORK", tabs: [["plan", "계획과 업무"], ["todo", "할 일"], ["meet", "회의록"], ["contact", "연락처"], ["money", "예산"], ["train", "연수와 계정"]] },
 ];
-const nbTab = { lesson: "prog", home: "att", work: "plan" };
+const nbTab = { day: "day", lesson: "prog", home: "att", work: "plan" };
 const dashPages = () => okPages(state.pages);
 const allPages = () => dashPages() + NB.length;
 const nbOf = (p) => NB[p - dashPages() - 1] || null;
@@ -2890,7 +2901,7 @@ function renderNb() {
   seg.parentElement.hidden = !open;   // 잠겨 있으면 탭 줄(과 그 밑줄)째 숨긴다
   seg.replaceChildren(...nb.tabs.map(([k, name]) => h("button", {
     type: "button", "data-tab": k, "aria-pressed": String(k === tab), text: name,
-    onclick: () => { nbTab[nb.key] = k; if (k === "att") attAuto = false; attEdit = ""; renderNb(); },
+    onclick: () => { nbTab[nb.key] = k; if (k === "att") attAuto = false; if (nb.key === "day") dayCache.clear(); attEdit = ""; renderNb(); },
   })));
   $("hideBtn").hidden = !open || !usesCls;
   $("lockBtn").hidden = !open;
@@ -2915,16 +2926,16 @@ function renderNb() {
   const wrap = (kids) => body.replaceChildren(...[...head, ...kids].filter(Boolean));   // 빈 자리(null)가 "null" 글자로 찍히지 않게
   const cols = (kids) => wrap([h("div", { class: "book-cols" }, ...kids.filter(Boolean))]);
   if (nb.key === "day") {
-    ensureDay(jourDate());
-    if (cfg().homeroom) ensureAtt(jourDate(), cfg().homeroom);
-    if ([docs.works, docs.lessons, docs.notices, docs.consults, docs.roster].some(d => d.broken)) { wrap(note("일부 기록을 풀지 못했습니다. 페이지를 새로고침한 뒤 다시 열어 주세요. 기록은 그대로 있습니다.")); return; }
-    if ([docs.works, docs.lessons, docs.notices, docs.consults, docs.roster].some(d => !d.ready)) { wrap(note("기록을 여는 중입니다.")); return; }
-    keepTyping(() => wrap(journalView())); return;
+    if (tab === "day") ensureDay(jourDate());
+    if (tab === "day" && cfg().homeroom) ensureAtt(jourDate(), cfg().homeroom);
+    if ([docs.works, docs.lessons, docs.notices, docs.consults, docs.roster, docs.kids].some(d => d.broken)) { wrap(note("일부 기록을 풀지 못했습니다. 페이지를 새로고침한 뒤 다시 열어 주세요. 기록은 그대로 있습니다.")); return; }
+    if ([docs.works, docs.lessons, docs.notices, docs.consults, docs.roster, docs.kids].some(d => !d.ready)) { wrap(note("기록을 여는 중입니다.")); return; }
+    keepTyping(() => wrap(tab === "week" ? jourWeekView() : tab === "month" ? jourMonthView() : journalView())); return;
   }
   if (nb.key === "work") {
     if (tab === "todo") { wrap([]); if (TODO_CARD) body.append(TODO_CARD); return; }
     if (!bookReady()) { wrap(note("기록을 여는 중입니다.")); return; }
-    wrap(planWorkView()); return;
+    wrap(WORK_VIEWS[tab] ? WORK_VIEWS[tab]() : planWorkView()); return;
   }
   if (!state.year.configured) { wrap([h("div", { class: "lock-panel" }, h("h3", { text: "담임 반과 수업 반을 넣어 주세요" }), h("div", { class: "row" }, openSetBtn()))]); return; }
   ensureAtt(attDate(), pick);
@@ -2948,6 +2959,9 @@ function renderNb() {
   if (tab === "att") { wrap(nb.key === "lesson" ? lessonAttView() : [h("div", { class: "lt-main att-one" }, ...attMonthView())]); fitAttRows(); }
   else if (tab === "col") wrap(collectView());
   else if (tab === "ann") wrap(noticeView());
+  else if (tab === "roll") wrap(rollView());
+  else if (tab === "eval") wrap(evalView(nb.key));
+  else if (tab === "log") wrap(logView());
   else if (tab === "student" && nb.key === "lesson") wrap([lessonStudentPage()]);
   else if (tab === "student") wrap([studentPage()]);
   else cols(consultPage());
@@ -5028,7 +5042,7 @@ function dayPanel(d, label, opts = {}) {
     h("h4", { class: "wk-head" }, ...opts.head, d === today ? h("span", { class: "tag", text: "오늘" }) : null),
     isEditing(d, "wk") ? planInput(d, "wk", label) : null,
     ev.length ? h("ul", { class: "wk-evs" }, ...ev) : null,
-    dayPlanList(d, label, "wk"));
+    dayPlanList(d, label, "wk"), ...(opts.more || []));
 }
 
 /* ---------- 일지: 종이 교무수첩처럼 하루 한 쪽 ----------
@@ -5040,9 +5054,10 @@ const jourDate = () => jourDay || todayKey();
 function jourGo(d) { jourDay = d === todayKey() ? "" : d; fix = null; renderNb(); }
 const nbTyping = () => { const a = document.activeElement; return !!a && $("classBody").contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); };
 // 뒤에서 저절로 다시 그리는 일이 일지에 적는 중인 글을 끊지 않게, 손을 뗄 때까지 미룬다
-function renderNbSoft() { if (nbKey() === "day" && nbTyping()) jourLate = true; else renderNb(); }
+const softNb = () => nbKey() === "day" || ["roll", "eval", "log", "meet", "contact", "money", "train"].includes(nbTab[nbKey()]);
+function renderNbSoft() { if (softNb() && nbTyping()) jourLate = true; else renderNb(); }
 $("classBody").addEventListener("focusout", () => setTimeout(() => {
-  if (jourLate && nbKey() === "day" && !nbTyping()) { jourLate = false; renderNb(); }
+  if (jourLate && softNb() && !nbTyping()) { jourLate = false; renderNb(); }
 }, 0));
 // 다른 칸을 눌러 다시 그려도 아직 안 넣은 글과 커서를 지킨다(같은 날일 때만: id 에 날짜가 들어 있다)
 function keepTyping(draw) {
@@ -5088,7 +5103,7 @@ function jourLessonRow(s) {
     h("div", { class: "jr-w" }, unit ? h("span", { class: "jr-unit", text: unit }) : null, ta));
 }
 
-const JOUR_TO = { todo: "할 일", ann: "전달사항", consult: "상담 민원", att: "출결" };
+const JOUR_TO = { todo: "할 일", ann: "전달사항", log: "누가 기록", consult: "상담 민원", att: "출결" };
 /* 보낸 줄이 가리키는 기록. { text, set(글) } 이고 그 메뉴에서 지워졌으면 null. 출결은 글이 아니라 있는지만 본다. */
 function jourLink(x, d) {
   if (x.to === "todo") {
@@ -5099,6 +5114,10 @@ function jourLink(x, d) {
     const D = x.to === "ann" ? docs.notices : docs.consults, k = x.to === "ann" ? "text" : "body";
     const t = D.value.items.find(y => y.id === x.rid);
     return t ? { text: t[k] || x.text, cls: t.cls, sid: t.sid, set: (v) => { t[k] = v; saveEnc(D); } } : null;
+  }
+  if (x.to === "log") {
+    const find = () => docs.kids.value.logs.find(y => y.id === x.rid), t = find();
+    return t ? { text: t.text || x.text, cls: t.cls, sid: t.sid, set: (v) => { find().text = v; saveEnc(docs.kids); } } : null;
   }
   if (x.to === "att") {
     if (!docs.att || !docs.att.ready || attDay !== d || attCls !== x.cls) return { text: x.text, cls: x.cls, sid: x.sid };
@@ -5121,6 +5140,8 @@ function jourSend(x, to) {
     const id = uid();
     docs.notices.value.items.push({ id, text: x.text, done: false, cls: cfg().homeroom });
     saveEnc(docs.notices); link({ rid: id });
+  } else if (to === "log") {
+    openLogAdd({ text: x.text, at: jourDate(), done: (g) => { link({ rid: g.id }); renderNb(); toast("누가 기록에 넣었습니다"); } }); return;
   } else if (to === "consult") { jourConsult(x, link); return; }
   else if (to === "att") { jourAtt(x, link); return; }
   renderNb(); toast(JOUR_TO[to] + "에 넣었습니다");
@@ -5166,7 +5187,7 @@ function jourMemoRow(x, d) {
   const attOk = cfg().homeroom && docs.att && docs.att.ready && attDay === d && rosterOf(cfg().homeroom).length;
   const send = h("select", { class: "jr-send", "aria-label": "메뉴로 보내기", onchange: (e) => { const to = e.target.value; e.target.value = ""; if (to) jourSend(x, to); } },
     h("option", { value: "", text: "보내기" }),
-    ...Object.keys(JOUR_TO).filter(k => k === "ann" ? cfg().homeroom : k === "att" ? attOk : true).map(k => h("option", { value: k, text: JOUR_TO[k] })));
+    ...Object.keys(JOUR_TO).filter(k => k === "ann" ? cfg().homeroom : k === "log" ? cfg().homeroom && rosterOf(cfg().homeroom).length : k === "att" ? attOk : true).map(k => h("option", { value: k, text: JOUR_TO[k] })));
   return h("li", { class: "jr-line" + (fixing(key) ? " fixing" : ""), "data-id": x.id },
     fixing(key) ? fixInput(key, text, max, "메모", (v) => { x.text = v; if (L && L.set) L.set(v); saveEnc(D); renderNb(); }, renderNb)
       : fixText("jr-tx", text, null, key, text, renderNb),
@@ -5216,6 +5237,257 @@ function journalView() {
   ];
 }
 
+/* ---------- 일지 WEEKLY, MONTHLY ----------
+   DAILY 와 같은 날짜(jourDay)를 본다. 다른 날의 메모는 한 번 받아 dayCache 에 두고, 탭을 누를 때 비운다. */
+const dayCache = new Map();
+function linesOf(d) {
+  const key = dayKeyOf(d);
+  const v = docs.day && docs.day.key === key && docs.day.ready ? docs.day.value.lines : dayCache.get(key);
+  return (v || []).map(x => { const L = jourLink(x, d); return L ? L.text : x.text; });
+}
+async function loadDays(days) {
+  const rk = dataKey, want = days.map(dayKeyOf).filter(k => !dayCache.has(k) && !(docs.day && docs.day.key === k));
+  if (!want.length || !rk) return;
+  for (const k of want) dayCache.set(k, []);
+  let some = false;
+  await Promise.all(want.map(async (k) => {
+    try {
+      const snap = cloud ? await cloud(k).get() : null, body = snap ? (snap.exists ? snap.data() : null) : lsGet(k);
+      const v = body ? await unseal(rk, k, body) : null;
+      if (dataKey === rk && v && (v.lines || []).length) { dayCache.set(k, v.lines); some = true; }
+    } catch (e) { dayCache.delete(k); }
+  }));
+  if (some && dataKey === rk) renderNbSoft();
+}
+const jourOpenDay = (d) => { nbTab.day = "day"; jourGo(d); };
+const mdKo = (iso) => `${+iso.slice(5, 7)}월 ${+iso.slice(8)}일`;
+function jourWeekView() {
+  const d0 = jourDate(), mon = mondayIso(parseDate(d0)), days = [0, 1, 2, 3, 4, 5, 6].map(i => addDaysIso(mon, i));
+  loadDays(days);
+  const panelOf = (d) => {
+    const wd = WD[parseDate(d).getDay()], les = jourLessons(d), memo = linesOf(d);
+    return dayPanel(d, wd + "요일", {
+      head: [h("button", { class: "jw-go", type: "button", title: "이 날 일지 열기", onclick: () => jourOpenDay(d) }, h("span", { class: "wd", text: wd }), h("span", { class: "md", text: mdKo(d) }))],
+      more: [
+        les.length ? h("ul", { class: "jw-les" }, ...les.map(s => h("li", null, h("span", { class: "jr-p", text: String(s.period) }), h("b", { text: s.cls }), h("span", { class: "jw-tx", text: s.body || unitOf(s) })))) : null,
+        memo.length ? h("ul", { class: "jw-memo" }, ...memo.map(t => h("li", { text: t }))) : null],
+    });
+  };
+  return [
+    hd("h3", `${mdKo(days[0])} ~ ${mdKo(days[6])}`, [
+      h("div", { class: "att-nav" }, navBtn("앞 주", CHEV_L, () => jourGo(addDaysIso(d0, -7))), navBtn("다음 주", CHEV_R, () => jourGo(addDaysIso(d0, 7)))),
+      days.includes(todayKey()) ? null : h("button", { class: "text-btn", type: "button", id: "jwThis", text: "이번 주", onclick: () => jourGo(todayKey()) })], "", "jr-hd"),
+    h("div", { class: "wk-grid jw", id: "jwGrid" }, ...days.map(panelOf)),
+  ];
+}
+function jourMonthView() {
+  const d0 = jourDate(), today = todayKey(), ym = d0.slice(0, 7), [y, m] = ym.split("-").map(Number);
+  const last = new Date(y, m, 0).getDate(), lead = new Date(y, m - 1, 1).getDay();
+  const days = Array.from({ length: last }, (_, i) => `${ym}-${pad(i + 1)}`);
+  loadDays(days);
+  const shift = (n) => { const d = isoOf(new Date(y, m - 1 + n, 1)); jourGo(d.slice(0, 7) === today.slice(0, 7) ? today : d); };
+  const cells = days.map((d, i) => {
+    const wd = (lead + i) % 7, marks = [...dayMarks(d), ...linesOf(d).map(t => ({ c: "memo", t }))];
+    return h("button", { class: "mo-cell" + (d === today ? " today" : "") + (wd === 0 ? " sun" : wd === 6 ? " sat" : "") + (offName(d) ? " offday" : "") + (marks.length ? " has" : ""),
+      type: "button", "data-day": d, "aria-label": `${m}월 ${i + 1}일 ${marks.length}건, 누르면 그날 일지가 열립니다`, onclick: () => jourOpenDay(d) },
+      h("span", { class: "mo-num", text: String(i + 1) }),
+      ...marks.slice(0, 3).map(x => h("span", { class: "mo-ev " + x.c, text: x.t, title: x.t })),
+      marks.length > 3 ? h("span", { class: "mo-more", text: `외 ${marks.length - 3}` }) : null);
+  });
+  return [
+    hd("h3", `${y}년 ${m}월`, [
+      h("div", { class: "att-nav" }, navBtn("앞 달", CHEV_L, () => shift(-1)), navBtn("다음 달", CHEV_R, () => shift(1))),
+      ym === today.slice(0, 7) ? null : h("button", { class: "text-btn", type: "button", id: "jmThis", text: "이번 달", onclick: () => jourGo(today) })], "", "jr-hd"),
+    h("div", { class: "mo-grid jm", id: "jmGrid" }, ...WD7.map((w, i) => h("div", { class: "mo-wd" + (i === 0 ? " sun" : i === 6 ? " sat" : ""), text: w })),
+      ...Array.from({ length: lead }, () => h("div", { class: "mo-cell blank" })), ...cells),
+  ];
+}
+
+/* ---------- 종이 수첩의 표들: 칸에 바로 적고 적는 대로 저장한다 ----------
+   docs.kids(학생), docs.books(업무), docs.keep(학년도와 상관없이 이어 쓰는 연락처와 계정).
+   다른 기기에서 바뀌면 value 가 통째로 새것이 되므로, 줄을 들고 있지 않고 적을 때마다 find() 로 다시 찾는다. */
+function liveIn(D, find, k, label, o = {}) {
+  const x = find() || {};
+  return h("input", { class: "sh-in" + (o.cls ? " " + o.cls : ""), type: o.type || "text", value: x[k] || "", "data-k": k,
+    maxlength: o.type === "date" ? null : String(o.max || 100), inputmode: o.mode || null, autocomplete: "off", "aria-label": label,
+    oninput: (e) => { const y = find(); if (!y) return; y[k] = e.target.value; saveEnc(D); if (o.after) o.after(); },
+    onchange: (e) => { if (!o.money || !e.target.value.trim()) return; const y = find(); if (!y) return; e.target.value = y[k] = won(num(e.target.value)); saveEnc(D); },
+    // Enter 는 아래 줄 같은 칸으로
+    onkeydown: (e) => {
+      if (e.key !== "Enter" || e.isComposing) return;
+      e.preventDefault();
+      const tr = e.target.closest("tr"), i = tr ? [...tr.querySelectorAll(".sh-in")].indexOf(e.target) : -1;
+      const next = tr && tr.nextElementSibling && tr.nextElementSibling.querySelectorAll(".sh-in")[i];
+      if (next) next.focus();
+    } });
+}
+function liveTa(D, find, k, label, max) {
+  const ta = h("textarea", { class: "jr-body sh-ta", rows: "3", maxlength: String(max), "data-k": k, "aria-label": label, value: (find() || {})[k] || "",
+    oninput: (e) => { const y = find(); if (y) { y[k] = e.target.value; saveEnc(D); } } });
+  return ta;
+}
+const num = (v) => Number(String(v || "").replace(/[^\d.-]/g, "")) || 0;
+const won = (n) => n.toLocaleString("ko-KR");
+const byAt = (a, b) => (a.at || "9999").localeCompare(b.at || "9999");
+const listOf = (D, k) => { if (!Array.isArray(D.value[k])) D.value[k] = []; return D.value[k]; };
+// 새 줄을 넣고 그 줄 첫 글 칸에 커서를 둔다
+function addRow(D, list, row, k) {
+  list.push(row); saveEnc(D); renderNb();
+  const el = document.querySelector(`#classBody [data-id="${row.id}"] [data-k="${k}"]`); if (el) el.focus();
+}
+/* 표 하나. cols 의 calc 는 셈해서 보여 주는 칸(잔액, 누계)이고 적는 동안에도 따라 바뀐다. */
+function sheet(D, get, cols, o = {}) {
+  const rows = o.sort ? get().slice().sort(o.sort) : get(), outs = [];
+  const fill = () => { const now = o.sort ? get().slice().sort(o.sort) : get(); for (const [el, c, id] of outs) el.textContent = c.calc(now, now.findIndex(x => x.id === id)); if (o.after) o.after(); };
+  const trs = rows.map(r => {
+    const find = () => get().find(x => x.id === r.id);
+    return h("tr", { "data-id": r.id }, ...cols.map(c => {
+      if (!c.calc) return h("td", null, liveIn(D, find, c.k, c.name, { ...c, after: fill }));
+      const out = h("span", { class: "sh-out" }); outs.push([out, c, r.id]);
+      return h("td", { class: "num" }, out);
+    }), h("td", { class: "sh-x" }, h("button", { class: "del", type: "button", text: "×", "aria-label": "줄 지우기",
+      onclick: () => undoable(docBack(D), () => { const l = get(), i = l.findIndex(x => x.id === r.id); if (i >= 0) l.splice(i, 1); saveEnc(D); renderNb(); }, "한 줄을 지웠습니다") })));
+  });
+  fill();
+  return h("div", { class: "sh-scroll" }, h("table", { class: "sh", style: `min-width:${cols.reduce((n, c) => n + (c.w || 160), 32)}px` },
+    h("colgroup", null, ...cols.map(c => h("col", c.grow ? null : { style: `width:${c.w || 160}px` })), h("col", { style: "width:32px" })),
+    h("thead", null, h("tr", null, ...cols.map(c => h("th", { scope: "col", class: c.calc || c.cls === "num" ? "num" : null, text: c.name })), h("th"))),
+    h("tbody", null, ...trs)));
+}
+
+function rollView() {
+  const D = docs.kids, list = roster();
+  if (!D.value.roll) D.value.roll = {};
+  const cols = [["tel", "학생 연락처", "tel"], ["ptel", "보호자 연락처", "tel"], ["memo", "비고", null]];
+  return [hd("h4", "명렬표"),
+    h("div", { class: "sh-scroll" }, h("table", { class: "sh", id: "rollTable", style: "min-width:620px" },
+      h("colgroup", null, h("col", { style: "width:52px" }), h("col", { style: "width:100px" }), h("col", { style: "width:160px" }), h("col", { style: "width:160px" }), h("col")),
+      h("thead", null, h("tr", null, h("th", { text: "번호" }), h("th", { text: "이름" }), ...cols.map(c => h("th", { scope: "col", text: c[1] })))),
+      h("tbody", null, ...list.map(st => h("tr", { "data-id": st.id }, h("td", { class: "num no", text: String(st.n) }), h("td", { class: "nm", text: shownName(st) }),
+        ...cols.map(([k, name, mode]) => h("td", null, liveIn(D, () => D.value.roll[st.id] || (D.value.roll[st.id] = {}), k, `${who(st)} ${name}`, { mode, max: k === "memo" ? 200 : 40 }))))))))];
+}
+
+/* 평가: 열 하나가 평가 하나(날짜, 활동명), 칸에는 점수든 표시든 자유롭게. 수업 장은 고른 반과 과목, 담임 장은 담임 반 것만. */
+function evalView(nbk) {
+  const D = docs.kids, cls = picked(), subj = nbk === "lesson" ? curSubj() || "" : "", list = roster();
+  const cols = listOf(D, "evals").filter(x => x.nb === nbk && x.cls === cls && (x.subj || "") === subj).sort(byAt);
+  const colOf = (id) => () => listOf(D, "evals").find(x => x.id === id);
+  const add = () => addRow(D, listOf(D, "evals"), { id: uid(), nb: nbk, cls, subj, at: todayKey(), name: "", v: {} }, "name");
+  return [
+    hd("h4", "평가 기록", [iconBtn("평가 추가", "plus", add, { id: "evAdd" })]),
+    !cols.length ? noneLine("평가 기록이 없습니다.") : h("div", { class: "sh-scroll" }, h("table", { class: "sh sh-ev", id: "evTable", style: `min-width:${162 + cols.length * 130}px` },
+      h("colgroup", null, h("col", { style: "width:52px" }), h("col", { style: "width:100px" }), ...cols.map(() => h("col", { style: "width:130px" })), h("col")),
+      h("thead", null, h("tr", null, h("th", { text: "번호" }), h("th", { text: "이름" }), ...cols.map(c => h("th", { "data-id": c.id },
+        h("div", { class: "sh-evd" }, liveIn(D, colOf(c.id), "at", "날짜", { type: "date" }),
+          h("button", { class: "del", type: "button", text: "×", "aria-label": "이 평가 지우기", onclick: () => undoable(docBack(D), () => { D.value.evals = D.value.evals.filter(x => x.id !== c.id); saveEnc(D); renderNb(); }, "평가를 지웠습니다") })),
+        liveIn(D, colOf(c.id), "name", "활동명", { max: 30 }))), h("th"))),
+      h("tbody", null, ...list.map(st => h("tr", null, h("td", { class: "num no", text: String(st.n) }), h("td", { class: "nm", text: shownName(st) }),
+        ...cols.map(c => h("td", null, liveIn(D, () => { const x = colOf(c.id)(); return x && (x.v || (x.v = {})); }, st.id, `${who(st)} ${c.name || "평가"}`, { max: 30, cls: "mid" }))), h("td"))))))];
+}
+
+let logSid = "";
+function openLogAdd(o = {}) {
+  const cls = cfg().homeroom, D = docs.kids;
+  const sidIn = h("select", { id: "lgSid" }, ...stuOpts(cls)), atIn = h("input", { type: "date", id: "lgAt", value: o.at || todayKey() });
+  if (logSid) sidIn.value = logSid;
+  const ta = h("textarea", { id: "lgText", maxlength: "2000", value: o.text || "" }), err = h("p", { class: "form-err", role: "alert" });
+  const form = h("form", { class: "book-form", id: "lgForm", onsubmit: (e) => {
+    e.preventDefault();
+    if (!sidIn.value) { err.textContent = "학생을 골라 주세요."; return; }
+    if (!ta.value.trim()) { err.textContent = "관찰 내용을 적어 주세요."; return; }
+    const g = { id: uid(), cls, sid: sidIn.value, at: atIn.value || todayKey(), text: ta.value.trim() };
+    listOf(D, "logs").push(g); saveEnc(D); closeModal("lgModal");
+    if (o.done) o.done(g); else renderNb();
+  } }, h("div", { class: "form-grid" }, field("학생", sidIn), field("날짜", atIn), h("label", { class: "field wide" }, "관찰 내용", ta)));
+  openModal({ id: "lgModal", title: "누가 기록", form, err, saveLabel: "누가 기록 추가", saveId: "lgSave" });
+}
+function logView() {
+  const D = docs.kids, cls = picked();
+  if (logSid && !stuOf(cls, logSid)) logSid = "";
+  const all = listOf(D, "logs").filter(x => x.cls === cls && (!logSid || x.sid === logSid)).sort((a, b) => b.at.localeCompare(a.at));
+  const sel = h("select", { class: "sh-pick", id: "lgPick", "aria-label": "학생 고르기", onchange: (e) => { logSid = e.target.value; renderNb(); } },
+    h("option", { value: "", text: "전체 학생" }), ...roster().map(s => h("option", { value: s.id, text: who(s) })));
+  sel.value = logSid;
+  const line = (x) => { const st = stuOf(cls, x.sid); return `${dotDate(x.at)} ${logSid || !st ? "" : who(st) + " "}${x.text}`; };
+  return [
+    hd("h4", "누가 기록", [sel,
+      all.length ? h("button", { class: "text-btn", type: "button", id: "lgCopy", text: "복사", onclick: () => copyText(all.slice().reverse().map(line).join("\n")) }) : null,
+      iconBtn("누가 기록 추가", "plus", () => openLogAdd(), { id: "lgAdd" })]),
+    all.length ? h("div", { class: "sh-cards", id: "lgList" }, ...all.map(x => {
+      const st = stuOf(cls, x.sid), find = () => listOf(D, "logs").find(y => y.id === x.id);
+      return h("section", { class: "sh-card", "data-id": x.id },
+        hd("h4", st ? who(st) : "명단에 없는 학생", [liveIn(D, find, "at", "날짜", { type: "date" }),
+          delBtn("삭제", docBack(D), () => { D.value.logs = D.value.logs.filter(y => y.id !== x.id); saveEnc(D); renderNb(); })]),
+        liveTa(D, find, "text", "관찰 내용", 2000));
+    })) : noneLine("누가 기록이 없습니다."),
+  ];
+}
+
+function meetView() {
+  const D = docs.books, all = listOf(D, "meets").slice().sort((a, b) => (b.at || "").localeCompare(a.at || ""));
+  return [
+    hd("h4", "회의록", [iconBtn("회의록 추가", "plus", () => addRow(D, listOf(D, "meets"), { id: uid(), at: todayKey(), title: "", body: "" }, "title"), { id: "mtAdd" })]),
+    all.length ? h("div", { class: "sh-cards", id: "mtList" }, ...all.map(x => {
+      const find = () => listOf(D, "meets").find(y => y.id === x.id);
+      return h("section", { class: "sh-card sh-meet", "data-id": x.id },
+        hd("h4", null, [liveIn(D, find, "at", "날짜", { type: "date" }),
+          h("button", { class: "text-btn", type: "button", text: "복사", onclick: () => { const y = find(); if (y) copyText([`${dotDate(y.at || todayKey())} ${y.title}`.trim(), y.body].filter(Boolean).join("\n")); } }),
+          delBtn("삭제", docBack(D), () => { D.value.meets = D.value.meets.filter(y => y.id !== x.id); saveEnc(D); renderNb(); })]),
+        h("label", { class: "sh-f" }, h("span", { text: "주제" }), liveIn(D, find, "title", "주제", { max: 100 })),
+        liveTa(D, find, "body", "회의 내용", 5000));
+    })) : noneLine("회의록이 없습니다."),
+  ];
+}
+
+function contactView() {
+  const D = docs.keep, get = () => listOf(D, "contacts");
+  return [
+    hd("h4", "연락처", [iconBtn("연락처 추가", "plus", () => addRow(D, get(), { id: uid(), org: "", name: "", tel: "", mail: "", memo: "" }, "org"), { id: "ctAdd" })]),
+    get().length ? sheet(D, get, [{ k: "org", name: "기관 이름", w: 200 }, { k: "name", name: "담당자", w: 140 }, { k: "tel", name: "연락처", w: 150, mode: "tel" }, { k: "mail", name: "이메일", w: 220, mode: "email" }, { k: "memo", name: "메모", w: 200, grow: true, max: 300 }])
+      : noneLine("연락처가 없습니다."),
+  ];
+}
+
+function moneyView() {
+  const D = docs.books, all = listOf(D, "budgets");
+  const one = (b) => {
+    const find = () => listOf(D, "budgets").find(x => x.id === b.id), get = () => (find() || { rows: [] }).rows;
+    const left = h("b"), sum = (rows) => rows.reduce((n, x) => n + num(x.out), 0);
+    const fill = () => { const y = find(); if (y) left.textContent = won(num(y.total) - sum(y.rows)); };
+    const card = h("section", { class: "sh-card sh-money", "data-id": b.id },
+      hd("h4", null, [
+        h("label", { class: "sh-f" }, h("span", { text: "목적" }), liveIn(D, find, "name", "목적", { max: 40 })),
+        h("label", { class: "sh-f" }, h("span", { text: "금액" }), liveIn(D, find, "total", "금액", { mode: "numeric", money: true, max: 15, cls: "num", after: () => card.dispatchEvent(new Event("sum")) })),
+        h("div", { class: "att-sum" }, h("span", { class: "k" }, "잔액 ", left)),
+        iconBtn("쓴 내용 추가", "plus", () => addRow(D, get(), { id: uid(), at: todayKey(), what: "", out: "", memo: "" }, "what")),
+        delBtn("예산 삭제", docBack(D), () => { D.value.budgets = D.value.budgets.filter(x => x.id !== b.id); saveEnc(D); renderNb(); })]));
+    const draw = () => sheet(D, get, [{ k: "at", name: "날짜", w: 140, type: "date" }, { k: "what", name: "내용", w: 160, grow: true }, { k: "out", name: "지출", w: 100, mode: "numeric", money: true, max: 15, cls: "num" },
+      { name: "잔액", w: 100, calc: (rows, i) => won(num((find() || {}).total) - sum(rows.slice(0, i + 1))) }, { k: "memo", name: "비고", w: 120 }], { sort: byAt, after: fill });
+    if (b.rows.length) card.append(draw()); else fill();
+    card.addEventListener("sum", () => { const t = card.querySelector(".sh-scroll"); if (t) t.replaceWith(draw()); else fill(); });
+    return card;
+  };
+  return [
+    hd("h4", "예산 기록", [iconBtn("예산 추가", "plus", () => addRow(D, listOf(D, "budgets"), { id: uid(), name: "", total: "", rows: [] }, "name"), { id: "bgAdd" })]),
+    all.length ? h("div", { class: "sh-cards wide", id: "bgList" }, ...all.map(one)) : noneLine("예산 기록이 없습니다."),
+  ];
+}
+
+let showPw = false;
+function trainView() {
+  const T = docs.books, A = docs.keep, tr = () => listOf(T, "trains"), ac = () => listOf(A, "accounts");
+  const hours = (rows, i) => String(Math.round(rows.slice(0, i + 1).reduce((n, x) => n + num(x.hours), 0) * 10) / 10);
+  return [h("div", { class: "sh-two" },
+    h("section", { class: "jr-sec", id: "trSec" }, hd("h4", "연수 기록", [iconBtn("연수 추가", "plus", () => addRow(T, tr(), { id: uid(), name: "", org: "", at: todayKey(), to: "", hours: "" }, "name"), { id: "trAdd" })]),
+      tr().length ? sheet(T, tr, [{ k: "name", name: "연수명", w: 170, grow: true }, { k: "org", name: "기관", w: 110 }, { k: "at", name: "시작", w: 136, type: "date" }, { k: "to", name: "끝", w: 136, type: "date" }, { k: "hours", name: "시간", w: 56, mode: "decimal", max: 6, cls: "num" }, { name: "누계", w: 56, calc: hours }], { sort: byAt })
+        : noneLine("연수 기록이 없습니다.")),
+    h("section", { class: "jr-sec" + (showPw ? "" : " pw-off"), id: "acSec" }, hd("h4", "계정 정보", [
+      ac().length ? h("button", { class: "text-btn", type: "button", id: "acShow", "aria-pressed": String(showPw), text: showPw ? "비밀번호 가리기" : "비밀번호 보이기", onclick: () => { showPw = !showPw; renderNb(); } }) : null,
+      iconBtn("계정 추가", "plus", () => addRow(A, ac(), { id: uid(), site: "", uid: "", pw: "" }, "site"), { id: "acAdd" })]),
+      ac().length ? sheet(A, ac, [{ k: "site", name: "사이트", w: 150, grow: true }, { k: "uid", name: "아이디", w: 140 }, { k: "pw", name: "비밀번호", w: 140, cls: "pw" }]) : noneLine("계정 정보가 없습니다.")))];
+}
+const WORK_VIEWS = { meet: meetView, contact: contactView, money: moneyView, train: trainView };
+
 /* 업무 장 주간 계획(선생님 지시 2026-11-13). 월~금 다섯 칸. */
 function weekView() {
   const thisMon = mondayIso(new Date()), mon = weekMon || thisMon;
@@ -5238,6 +5510,13 @@ let monthYm = "", monthPick = "";
 const WD7 = ["일", "월", "화", "수", "목", "금", "토"];
 // 달력 줄(일~토)의 월요일. 일요일은 다음 날, 토요일은 닷새 전.
 const rowMonday = (d) => addDaysIso(d, 1 - parseDate(d).getDay());
+const dayMarks = (d) => [
+  ...(state.cal || []).filter(x => x.d === d).map(x => ({ c: OFF_RE.test(x.name) ? "off" : "cal", t: x.name })),
+  ...state.ddays.filter(x => x.date === d).map(x => ({ c: "dday", t: x.title })),
+  ...gcalOn(d).map(x => ({ c: "gcal", t: x.title })),
+  ...docs.works.value.items.filter(x => x.due === d).map(x => ({ c: "due", t: x.title })),
+  ...dayPlans(d).map(p => { const s = planSpan(p, d); return { c: "plan" + (p.done ? " done" : "") + s.cls, t: s.head ? p.text : "" }; }),
+];
 function monthView() {
   const today = todayKey(), ym = monthYm || today.slice(0, 7);
   const [y, m] = ym.split("-").map(Number);
@@ -5249,13 +5528,7 @@ function monthView() {
   for (let i = 0; i < lead; i++) cells.push(h("div", { class: "mo-cell blank" }));
   for (let day = 1; day <= last; day++) {
     const d = `${ym}-${pad(day)}`, wd = (lead + day - 1) % 7;
-    const marks = [
-      ...(state.cal || []).filter(x => x.d === d).map(x => ({ c: OFF_RE.test(x.name) ? "off" : "cal", t: x.name })),
-      ...state.ddays.filter(x => x.date === d).map(x => ({ c: "dday", t: x.title })),
-      ...gcalOn(d).map(x => ({ c: "gcal", t: x.title })),
-      ...docs.works.value.items.filter(x => x.due === d).map(x => ({ c: "due", t: x.title })),
-      ...dayPlans(d).map(p => { const s = planSpan(p, d); return { c: "plan" + (p.done ? " done" : "") + s.cls, t: s.head ? p.text : "" }; }),
-    ];
+    const marks = dayMarks(d);
     cells.push(h("div", { class: "mo-cell" + (d === today ? " today" : "") + (d === pick ? " pick" : "") + (wd === 0 ? " sun" : wd === 6 ? " sat" : "") + (offName(d) ? " offday" : ""),
       role: "button", tabindex: "0", "data-day": d, "aria-pressed": String(d === pick), "aria-label": `${m}월 ${day}일 ${marks.length}건, 누르면 적습니다`,
       onclick: tapOpen(d, "mo"), onkeydown: (e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openPlanEdit(d, "mo"); } } },

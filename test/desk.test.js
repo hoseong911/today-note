@@ -220,7 +220,7 @@ function device(ls = {}) {        // ls: 이 기기 브라우저에 미리 있�
     go: (name) => [...d.querySelectorAll("#pagebar .pg-nb")].find(b => b.title === name).click(),
     sub: (k) => d.querySelector('#nbSeg [data-tab="' + k + '"]').click(),
     tab: (p) => {
-      const page = { student: "담임", consult: "담임", ann: "담임", lesson: "수업", prog: "수업", work: "업무", todo: "업무", week: "업무", month: "업무" }[p];
+      const page = { student: "담임", consult: "담임", ann: "담임", lesson: "수업", prog: "수업", work: "업무",  meet: "업무", todo: "업무", week: "업무", month: "업무" }[p];
       [...d.querySelectorAll("#pagebar .pg-nb")].find(b => b.title === page).click();
       const t = { work: "plan", week: "plan", month: "plan" }[p] || p;   // 업무 장은 한 화면으로 합쳤다(2026-11-16)
       d.querySelector('#nbSeg [data-tab="' + t + '"]').click();
@@ -950,7 +950,7 @@ function checkDailyWeek() {
   await until(() => [...A.d.querySelectorAll("#classPick .cpick")].length === 3, "수업 장: 전체와 호클래스 두 반");
   assert.deepStrictEqual([...A.d.querySelectorAll("#classPick .cpick")].map(x => x.textContent),
     ["전체", "3-1", "3-2"], "수업 장 진도 탭: 전체와 두 반. 담임 반(3-9)은 수업 반에 넣지 않아 없다");
-  assert.deepStrictEqual([...A.d.querySelectorAll("#nbSeg button")].map(b => b.textContent), ["진도", "학생", "출결"],
+  assert.deepStrictEqual([...A.d.querySelectorAll("#nbSeg button")].map(b => b.textContent), ["진도", "학생", "출결", "평가"],
     "수업 장 탭: 진도와 수업 기록을 합쳤다");
   A.pick("3-1");
   await until(() => A.$("pcAdd"), "3-1 진도표");
@@ -1369,7 +1369,7 @@ function checkDailyWeek() {
   assert(!allStored().includes("교과협의회 자료"), "계획 내용 평문 금지");
 
   /* ---------- 업무 장: 월간 계획(주간과 같은 계획), 제목 옆 탭 한 줄 ---------- */
-  assert.deepStrictEqual([...A.d.querySelectorAll("#nbSeg button")].map(b => b.textContent), ["계획과 업무", "할 일"], "업무 탭 둘(계획과 업무를 합쳤다)");
+  assert.deepStrictEqual([...A.d.querySelectorAll("#nbSeg button")].map(b => b.textContent), ["계획과 업무", "할 일", "회의록", "연락처", "예산", "연수와 계정"], "업무 탭 둘(계획과 업무를 합쳤다)");
   assert(A.$("moGrid") && A.d.querySelectorAll("#wkGrid .wk-day").length === 5 && A.$("woAdd"), "한 화면에 월간 달력, 이번 주 닷새, 업무 추가 단추");
   assert(!A.d.querySelector("#classBody .mo-day"), "달력 옆 하루 칸은 없다");
   {
@@ -1980,7 +1980,8 @@ function checkDailyWeek() {
     A.go("일지");
     await until(() => A.$("journal") && A.$("jrForm"), "일지 장");
     assert.strictEqual(A.$("journal").dataset.day, todayKey(), "처음은 오늘");
-    assert(A.$("nbSeg").hidden && A.$("classPick").hidden, "일지에는 탭과 반 고르기가 없다");
+    assert.deepStrictEqual([...A.d.querySelectorAll("#nbSeg button")].map(b => b.textContent), ["DAILY", "WEEKLY", "MONTHLY"], "일지 탭 셋");
+    assert(A.$("classPick").hidden, "일지에는 반 고르기가 없다");
 
     /* 주요 일정 = 업무 계획 */
     A.fill("dayplan_" + todayKey(), "14:00 일지에서 적은 회의"); A.submit("jrForm");   // 빈 메모는 안 들어간다
@@ -2068,6 +2069,86 @@ function checkDailyWeek() {
       }
     }
     assert(found, "일지에 적은 수업 기록이 진도의 그날 수업에 있다");
+
+    /* ---------- WEEKLY, MONTHLY: 같은 기록을 주와 달로 본다 ---------- */
+    const dump = (n) => { if (!process.env.DUMP_CLASS) return;
+      for (const x of A.d.querySelectorAll("#classBody input")) x.setAttribute("value", x.value);
+      for (const x of A.d.querySelectorAll("#classBody textarea")) x.textContent = x.value;
+      fs.writeFileSync(process.env.DUMP_CLASS + "_" + n + ".html", A.$("nb").outerHTML + A.$("pagebar").outerHTML); };
+    A.go("일지");
+    if (A.$("jrToday")) A.$("jrToday").click();
+    A.sub("week");
+    const dayBox = (id, d) => A.d.querySelector(`#${id} [data-day="${d}"]`);
+    await until(() => A.$("jwGrid") && dayBox("jwGrid", todayKey()).textContent.includes("그냥 메모"), "주간에 메모가 보인다");
+    assert.strictEqual(A.d.querySelectorAll("#jwGrid .wk-day").length, 7, "월요일부터 일요일까지");
+    assert(dayBox("jwGrid", todayKey()).textContent.includes("일지에서 적은 회의"), "주간에 일정이 보인다");
+    dump("jweek");
+    A.d.querySelector('#classBody [aria-label="다음 주"]').click(); A.$("jwThis").click();
+    A.sub("month");
+    await until(() => A.$("jmGrid") && dayBox("jmGrid", todayKey()).classList.contains("has"), "달력에 표시가 있다");
+    dump("jmonth");
+    A.d.querySelector('#classBody [aria-label="앞 달"]').click();
+    assert(!dayBox("jmGrid", todayKey()), "앞 달로 넘어간다");
+    A.$("jmThis").click();
+    dayBox("jmGrid", todayKey()).click();
+    await until(() => A.$("journal") && A.$("journal").dataset.day === todayKey(), "날을 누르면 그날 일지가 열린다");
+    /* 메모를 다시 받아도(다른 기기처럼 저장소에서) 풀어서 보여 준다 */
+    A.d.querySelector('#classBody [aria-label="다음 날"]').click();
+    A.sub("week");
+    A.$("jwThis") && A.$("jwThis").click();
+    await until(() => dayBox("jwGrid", todayKey()).textContent.includes("그냥 메모"), "저장소에서 받은 메모");
+    A.sub("day"); if (A.$("jrToday")) A.$("jrToday").click();
+
+    /* ---------- 종이 수첩의 표들 ---------- */
+    const box = (sel) => A.d.querySelector("#classBody " + sel);
+    const put = (sel, v) => { const el = box(sel); assert(el, "칸이 있다: " + sel); inp(el, v); el.dispatchEvent(new A.w.Event("change", { bubbles: true })); };
+    await until(() => line("그냥") && line("그냥").querySelector(".jr-send"), "일지 메모");
+    chg(line("그냥").querySelector(".jr-send"), "log");
+    await until(() => A.$("lgForm"), "누가 기록 창");
+    A.submit("lgForm"); assert(A.$("lgModal"), "학생을 안 고르면 안 들어간다");
+    chg(A.$("lgSid"), A.$("lgSid").options[1].value); A.submit("lgForm");
+    await until(() => !A.$("lgModal") && line("그냥").querySelector(".jr-to"), "누가 기록으로 보냈다");
+    A.go("담임"); A.sub("log");
+    await until(() => box("#lgList textarea") && box("#lgList textarea").value === "그냥 메모", "누가 기록에 있다");
+    inp(box("#lgList textarea"), "발표를 잘함"); dump("log");
+    A.sub("roll");
+    await until(() => A.$("rollTable"), "명렬표");
+    put('#rollTable tbody tr [data-k="ptel"]', "010-0000-1111"); put('#rollTable tbody tr [data-k="memo"]', "우유 알레르기"); dump("roll");
+    A.sub("eval");
+    await until(() => A.$("evAdd"), "담임 평가"); A.$("evAdd").click();
+    put('#evTable thead [data-k="name"]', "청소 당번"); put("#evTable tbody input", "보통"); dump("eval");
+    A.go("수업"); A.sub("eval");
+    await until(() => A.$("evAdd") && !A.$("evTable"), "수업 평가는 담임 평가와 따로다");
+    A.$("evAdd").click(); put('#evTable thead [data-k="name"]', "수행평가 1차");
+
+    A.tab("meet"); await until(() => A.$("mtAdd"), "회의록"); A.$("mtAdd").click();
+    put('#mtList [data-k="title"]', "교과 협의회 주제"); inp(box("#mtList textarea"), "서술형 비율 정함"); dump("meet");
+    A.sub("contact"); A.$("ctAdd").click();
+    assert.strictEqual(A.d.activeElement.dataset.k, "org", "새 줄 첫 칸에 커서");
+    put('.sh [data-k="org"]', "교육지원청"); put('.sh [data-k="tel"]', "02-000-0000"); dump("contact");
+    A.sub("money"); A.$("bgAdd").click();
+    put('#bgList [data-k="name"]', "학급 운영비"); put('#bgList [data-k="total"]', "300000");
+    for (const [w, o] of [["게시판 재료", "32000"], ["이름표", "18,500"]]) {
+      box('#bgList [aria-label="쓴 내용 추가"]').click();
+      const tr = [...A.d.querySelectorAll("#bgList tbody tr")].pop();
+      inp(tr.querySelector('[data-k="what"]'), w); inp(tr.querySelector('[data-k="out"]'), o);
+    }
+    assert.deepStrictEqual([...A.d.querySelectorAll("#bgList .sh-out")].map(x => x.textContent), ["268,000", "249,500"], "줄마다 잔액");
+    assert(box("#bgList .att-sum").textContent.includes("249,500"), "남은 돈");
+    dump("money");
+    A.sub("train"); A.$("trAdd").click(); put('#trSec [data-k="name"]', "에듀테크 연수"); put('#trSec [data-k="hours"]', "15");
+    A.$("trAdd").click(); inp([...A.d.querySelectorAll('#trSec [data-k="hours"]')].pop(), "2.5");
+    assert.deepStrictEqual([...A.d.querySelectorAll("#trSec .sh-out")].map(x => x.textContent), ["15", "17.5"], "이수 시간 누계");
+    A.$("acAdd").click(); put('#acSec [data-k="site"]', "업무포털"); put('#acSec [data-k="pw"]', "secret-pw-99");
+    assert(A.$("acSec").classList.contains("pw-off"), "비밀번호는 가려서 시작한다");
+    A.$("acShow").click(); assert(!A.$("acSec").classList.contains("pw-off"), "보이기"); A.$("acShow").click(); dump("train");
+    box("#trSec .del").click(); A.$("undoBtn").click();
+    assert.strictEqual(A.d.querySelectorAll("#trSec tbody tr").length, 2, "지운 줄은 되돌린다");
+
+    await until(() => ["desk_works/all_book"].every(k => store.has(k)) && [...store.keys()].some(k => /^desk_students\/\d+_book$/.test(k)) && [...store.keys()].some(k => /^desk_works\/\d+_book$/.test(k)), "표 문서 저장");
+    await wait(900);
+    for (const t of ["secret-pw-99", "발표를 잘함", "우유 알레르기", "010-0000-1111", "교육지원청", "서술형 비율"]) assert(!allStored().includes(t), "평문 금지: " + t);
+    A.sub("contact"); assert.strictEqual(box('.sh [data-k="org"]').value, "교육지원청", "탭을 옮겼다 와도 남는다");
   }
 
   /* ---------- 끊겨도 스스로 다시 붙는다 ---------- */
