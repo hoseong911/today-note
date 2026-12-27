@@ -958,6 +958,7 @@ body.set-on .pagebar, body.set-on .tools { display: none; }
 @media (max-width: 820px), (orientation: portrait) and (max-width: 1100px) {
   /* 점은 숨기되(폰은 위젯이 한 줄로 다 보인다) 교무수첩으로 가는 이름 단추는 남긴다 */
   .pagebar .pg-dots, .pagebar .pg-arrow { display: none; }
+  .pg-nb { padding: 3px 6px; font-size: 12px; }
   .pagebar { opacity: 1; }
   #app { padding-bottom: calc(52px + env(safe-area-inset-bottom, 0px)); }
   .nb { padding: 14px; }
@@ -1700,6 +1701,7 @@ table.att-month td.offv { writing-mode: vertical-rl; text-orientation: upright; 
 .gate-auto { font-size: 14px; color: var(--sub); }
 .gate-auto input { accent-color: var(--accent); }
 
+@media (max-width: 400px) { .pg-nb { padding: 3px 4px; font-size: 11px; } }
 /* ── 일지: 왼쪽 주요 일정과 수업 기록, 오른쪽 메모. 상자 없이 선으로만 나눈다 ── */
 .jr-hd { padding-bottom: 12px; }
 .jr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: stretch; min-height: calc(100% - 46px); }

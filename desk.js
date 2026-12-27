@@ -1030,10 +1030,10 @@ let arranging = false, curPage = 1;
 /* 교무수첩 장(선생님 지시 2026-11-13): 1장은 대시보드, 그 뒤로 수업, 담임, 업무가 각각 화면 하나.
    장마다 위에서 작은 페이지(탭)를 넘긴다. 위젯 배치(장 추가, 끌어 옮기기)는 대시보드 장에서만 한다. */
 const NB = [
-  { key: "day", name: "일지", tabs: [] },
-  { key: "lesson", name: "수업", tabs: [["prog", "진도"], ["student", "학생"], ["att", "출결"]] },
-  { key: "home", name: "담임", tabs: [["att", "출결"], ["col", "수합"], ["ann", "전달사항"], ["student", "학생"], ["consult", "상담 민원"]] },
-  { key: "work", name: "업무", tabs: [["plan", "계획과 업무"], ["todo", "할 일"]] },
+  { key: "day", name: "일지", en: "JOURNAL", tabs: [] },
+  { key: "lesson", name: "수업", en: "CLASS", tabs: [["prog", "진도"], ["student", "학생"], ["att", "출결"]] },
+  { key: "home", name: "담임", en: "HOMEROOM", tabs: [["att", "출결"], ["col", "수합"], ["ann", "전달사항"], ["student", "학생"], ["consult", "상담 민원"]] },
+  { key: "work", name: "업무", en: "WORK", tabs: [["plan", "계획과 업무"], ["todo", "할 일"]] },
 ];
 const nbTab = { lesson: "prog", home: "att", work: "plan" };
 const dashPages = () => okPages(state.pages);
@@ -1119,16 +1119,16 @@ function renderPagebar() {
   const n = okPages(state.pages);
   bar.classList.toggle("show", arranging);
   // 대시보드는 한 장이면 이름 단추, 여러 장이면 점(위젯을 끌어다 놓는 자리). 교무수첩 세 장은 늘 이름 단추.
-  const named = (p, text) => h("button", { class: "pg-nb" + (p === curPage ? " cur" : ""), type: "button",
-    "data-page": String(p), "aria-pressed": String(p === curPage), text, onclick: () => gotoPage(p) });
+  const named = (p, text, ko) => h("button", { class: "pg-nb" + (p === curPage ? " cur" : ""), type: "button",
+    "data-page": String(p), "aria-pressed": String(p === curPage), text, title: ko, onclick: () => gotoPage(p) });
   const kids = [
     h("button", { class: "pg-arrow", type: "button", "aria-label": "앞 장", html: CHEV_L, onclick: () => gotoPage(curPage - 1) }),
-    n === 1 ? named(1, "대시보드") : h("div", { class: "pg-dots" }, ...Array.from({ length: n }, (_, i) => h("button", {
+    n === 1 ? named(1, "DASHBOARD", "대시보드") : h("div", { class: "pg-dots" }, ...Array.from({ length: n }, (_, i) => h("button", {
       class: "pg-dot" + (i + 1 === curPage ? " cur" : ""), type: "button",
       "data-page": String(i + 1), "aria-label": pageName(i + 1),
       title: pageName(i + 1), onclick: () => gotoPage(i + 1),
     }))),
-    ...NB.map((b, i) => named(n + i + 1, b.name)),
+    ...NB.map((b, i) => named(n + i + 1, b.en, b.name)),
     h("button", { class: "pg-arrow", type: "button", "aria-label": "다음 장", html: CHEV_R, onclick: () => gotoPage(curPage + 1) }),
   ];
   if (arranging) {

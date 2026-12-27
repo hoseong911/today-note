@@ -217,11 +217,11 @@ function device(ls = {}) {        // ls: 이 기기 브라우저에 미리 있�
     text: () => $("classBody").textContent,
     book: () => $("classBody").textContent,
     /* 교무수첩 장으로 가기(아래 장 이름 단추)와 장 안 작은 페이지 고르기 */
-    go: (name) => [...d.querySelectorAll("#pagebar .pg-nb")].find(b => b.textContent === name).click(),
+    go: (name) => [...d.querySelectorAll("#pagebar .pg-nb")].find(b => b.title === name).click(),
     sub: (k) => d.querySelector('#nbSeg [data-tab="' + k + '"]').click(),
     tab: (p) => {
       const page = { student: "담임", consult: "담임", ann: "담임", lesson: "수업", prog: "수업", work: "업무", todo: "업무", week: "업무", month: "업무" }[p];
-      [...d.querySelectorAll("#pagebar .pg-nb")].find(b => b.textContent === page).click();
+      [...d.querySelectorAll("#pagebar .pg-nb")].find(b => b.title === page).click();
       const t = { work: "plan", week: "plan", month: "plan" }[p] || p;   // 업무 장은 한 화면으로 합쳤다(2026-11-16)
       d.querySelector('#nbSeg [data-tab="' + t + '"]').click();
     },
@@ -778,7 +778,7 @@ function checkDailyWeek() {
   assert(!A.wg("class") && !A.wg("book"), "우리 반, 교무수첩 위젯은 없다(교무수첩 장으로 갔다)");
   assert(!A.wg("tt").hidden, "1장에 주간 시간표가 보인다");
   assert(A.wg("meal").hidden, "급식 위젯은 꺼진 채로 시작한다");
-  assert.deepStrictEqual(named(), ["대시보드", "일지", "수업", "담임", "업무"], "장 이름 단추");
+  assert.deepStrictEqual(named(), ["DASHBOARD", "JOURNAL", "CLASS", "HOMEROOM", "WORK"], "장 이름 단추");
   const spanOf = (id) => {
     const parts = A.area(id).split(" / ");
     return { y: +parts[0], x: +parts[1], h: +String(parts[2]).replace("span ", ""), w: +String(parts[3]).replace("span ", "") };
@@ -886,12 +886,12 @@ function checkDailyWeek() {
   A.btn("#setPanel", "장 추가").click();
   await until(() => dots().length === 2, "대시보드가 두 장이 됐다");
   await until(() => JSON.parse(store.get("desk_grid/all")).state.pages === 2, "두 장으로 저장");
-  assert.deepStrictEqual(named(), ["일지", "수업", "담임", "업무"], "대시보드가 여러 장이면 점, 교무수첩은 이름 단추");
+  assert.deepStrictEqual(named(), ["JOURNAL", "CLASS", "HOMEROOM", "WORK"], "대시보드가 여러 장이면 점, 교무수첩은 이름 단추");
   A.btn("#setPanel", "장 삭제").click();
-  await until(() => dots().length === 0 && named()[0] === "대시보드", "빈 장은 지워진다");
+  await until(() => dots().length === 0 && named()[0] === "DASHBOARD", "빈 장은 지워진다");
   A.btn("#setPanel", "장 삭제").click();
   await wait(120);
-  assert.strictEqual(named()[0], "대시보드", "위젯이 있는 장은 안 지워진다");
+  assert.strictEqual(named()[0], "DASHBOARD", "위젯이 있는 장은 안 지워진다");
 
   A.fill("setCols", "12"); A.fill("setRows", "8");
   A.btn("#setPanel", "칸 수 적용").click();
