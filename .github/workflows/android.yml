@@ -1,0 +1,65 @@
+name: 갤럭시 위젯 앱 만들기
+
+# android/ 를 고쳐 올리면 시험을 돌리고 설치 파일(apk)을 만들어 Releases 에 올린다.
+# 고칠 때는 android/app/build.gradle 의 versionCode 와 versionName 을 같이 올린다.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - ".github/workflows/android.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      KEY_FILE: ${{ github.workspace }}/android/gyomu.jks
+      KEY_PASS: gyomu-note
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.14.3
+
+      # 앱을 새 판으로 덮어 깔려면 늘 같은 열쇠로 서명해야 한다. 레포가 공개라 파일로 올리지 않고,
+      # 레포 주인만 볼 수 있는 임시 저장(draft) 릴리스에 둔다. 없을 때 한 번만 만든다. 그 릴리스를 지우면 안 된다.
+      - name: 서명 열쇠
+        run: |
+          set -euo pipefail
+          R="repos/$GITHUB_REPOSITORY/releases"
+          gh api "$R?per_page=100" --paginate > list.json
+          ID=$(jq -rs '[.[][] | select(.draft and .tag_name == "widget-key") | .assets[] | select(.name == "gyomu.jks") | .id][0] // empty' list.json)
+          rm list.json
+          if [ -n "$ID" ]; then
+            gh api -H "Accept: application/octet-stream" "$R/assets/$ID" > "$KEY_FILE"
+          else
+            keytool -genkeypair -keystore "$KEY_FILE" -storetype PKCS12 -storepass "$KEY_PASS" -alias gyomu -keyalg RSA -keysize 3072 -validity 20000 -dname "CN=gyomu-note"
+            gh release create widget-key "$KEY_FILE" --draft --title "위젯 앱 서명 열쇠 (지우거나 공개하지 마세요)" --notes "갤럭시 위젯 앱을 새 판으로 덮어 깔 때 쓰는 열쇠입니다."
+          fi
+          keytool -list -keystore "$KEY_FILE" -storepass "$KEY_PASS" -alias gyomu > /dev/null
+
+      - name: 시험과 설치 파일
+        working-directory: android
+        run: gradle testDebugUnitTest assembleRelease
+
+      - name: Releases 에 올리기
+        run: |
+          V=$(sed -n 's/.*versionName "\(.*\)".*/\1/p' android/app/build.gradle)
+          cp android/app/build/outputs/apk/release/app-release.apk gyomu-widget.apk
+          if gh release view "android-v$V" > /dev/null 2>&1; then
+            gh release upload "android-v$V" gyomu-widget.apk --clobber
+          else
+            gh release create "android-v$V" gyomu-widget.apk --latest=false --title "교무노트 갤럭시 위젯 $V" --notes "아래 gyomu-widget.apk 를 갤럭시 태블릿이나 폰에서 받아 설치합니다."
+          fi

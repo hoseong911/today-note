@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+    android:background="@drawable/card" android:paddingLeft="14dp" android:paddingRight="14dp" android:paddingTop="8dp" android:paddingBottom="12dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="32dp" android:gravity="center_vertical">
+        <TextView android:id="@+id/title" style="@style/T.Head" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+        <TextView android:id="@+id/aside" style="@style/T.Sub" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:maxLines="1" android:ellipsize="end" />
+        <ImageView android:id="@+id/again" android:layout_width="32dp" android:layout_height="32dp" android:padding="8dp" android:src="@drawable/ic_again" android:contentDescription="새로 받기" />
+    </LinearLayout>
+    <TextView android:id="@+id/none" style="@style/T.Sub" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="4dp" android:visibility="gone" />
+    <GridView android:id="@+id/list" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:numColumns="auto_fit" android:columnWidth="110dp" android:stretchMode="columnWidth" android:horizontalSpacing="8dp" android:verticalSpacing="8dp" android:scrollbars="none" />
+</LinearLayout>

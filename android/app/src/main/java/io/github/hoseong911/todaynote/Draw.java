@@ -1,0 +1,266 @@
+package io.github.hoseong911.todaynote;
+
+import android.app.PendingIntent;
+import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.SystemClock;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StrikethroughSpan;
+import android.text.style.StyleSpan;
+import android.view.View;
+import android.widget.RemoteViews;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/** 위젯 하나를 그린다. kind 는 grid.js 의 위젯 이름과 같다. */
+final class Draw {
+    static final String HOME = "https://hoseong911.github.io/today-note/";
+    static final Object[][] KINDS = {
+        {"clock", "시계", W.Clock.class}, {"now", "지금 수업", W.Now.class}, {"periods", "오늘 시간표", W.Periods.class}, {"tt", "주간 시간표", W.Week.class},
+        {"todos", "할 일", W.Todos.class}, {"plan", "주간 계획", W.Plan.class}, {"ddays", "학사 일정", W.Ddays.class}, {"gcal", "구글 캘린더", W.Gcal.class},
+        {"memo", "메모", W.Memo.class}, {"meal", "오늘 급식", W.Meal.class}, {"links", "바로가기", W.Links.class}};
+
+    static void all(Context c) {
+        AppWidgetManager m = AppWidgetManager.getInstance(c);
+        for (Object[] k : KINDS) {
+            int[] ids = m.getAppWidgetIds(new ComponentName(c, (Class<?>) k[2]));
+            for (int id : ids) m.updateAppWidget(id, build(c, (String) k[0], id));
+            if (ids.length > 0) m.notifyAppWidgetViewDataChanged(ids, R.id.list);
+        }
+    }
+    static boolean any(Context c) {
+        AppWidgetManager m = AppWidgetManager.getInstance(c);
+        for (Object[] k : KINDS) if (m.getAppWidgetIds(new ComponentName(c, (Class<?>) k[2])).length > 0) return true;
+        return false;
+    }
+    static String name(String kind) { for (Object[] k : KINDS) if (k[0].equals(kind)) return (String) k[1]; return ""; }
+
+    private static final int FIX = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+    static PendingIntent open(Context c, String url) {
+        return PendingIntent.getActivity(c, 0, new Intent(c, Go.class).setData(Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), FIX);
+    }
+    static PendingIntent login(Context c) { return PendingIntent.getActivity(c, 1, new Intent(c, Main.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), FIX); }
+
+    static RemoteViews build(Context c, String kind, int id) {
+        LocalDateTime t = LocalDateTime.now();
+        boolean in = Store.signedIn(c);
+        if (kind.equals("clock")) {
+            RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.w_clock);
+            v.setTextViewText(R.id.wx, Store.sp(c).getString("wx", ""));
+            v.setOnClickPendingIntent(R.id.root, in ? open(c, HOME) : login(c));
+            return v;
+        }
+        int layout = kind.equals("links") ? R.layout.w_grid : kind.equals("now") ? R.layout.w_now : kind.equals("plan") ? R.layout.w_cols
+            : kind.equals("tt") || kind.equals("periods") ? R.layout.w_box : R.layout.w_list;
+        RemoteViews v = new RemoteViews(c.getPackageName(), layout);
+        v.setTextViewText(R.id.title, name(kind));
+        v.setOnClickPendingIntent(R.id.root, in ? open(c, HOME) : login(c));
+        v.setOnClickPendingIntent(R.id.again, PendingIntent.getBroadcast(c, 0, new Intent(c, Act.class).setAction("again"), FIX));
+        String none = in ? "" : "눌러서 로그인해 주세요.", aside = in && Store.sp(c).getBoolean("fail", false) ? "새로 받지 못했습니다" : "";
+        if (in) switch (kind) {
+            case "now": aside = now(c, v, t, aside); break;
+            case "tt": week(c, v, t); break;
+            case "periods":
+                if (Model.dayIdx(t.toLocalDate()) < 0) none = "주말에는 수업이 없습니다."; else { periods(c, v, t); if (aside.isEmpty()) aside = Model.wd(t.toLocalDate()) + "요일"; }
+                break;
+            case "plan": plan(c, v, t.toLocalDate()); if (!Cal.allowed(c)) aside = "앱에서 캘린더 보기를 켜 주세요"; break;
+            default:
+                List<Model.Row> rows = rows(c, kind);
+                if (rows.isEmpty()) none = empty(c, kind);
+        } else if (kind.equals("now")) { v.setTextViewText(R.id.main, ""); v.setViewVisibility(R.id.leftbox, View.GONE); }
+        v.setTextViewText(R.id.aside, aside);
+        v.setTextViewText(R.id.none, none);
+        v.setViewVisibility(R.id.none, none.isEmpty() ? View.GONE : View.VISIBLE);
+        if (layout == R.layout.w_list || layout == R.layout.w_grid) {
+            // data 가 달라야 위젯마다 목록이 따로 산다
+            v.setRemoteAdapter(R.id.list, new Intent(c, Rows.class).setData(Uri.parse("note://" + kind + "/" + id)));
+            int mut = PendingIntent.FLAG_UPDATE_CURRENT | (android.os.Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+            v.setPendingIntentTemplate(R.id.list, kind.equals("todos")
+                ? PendingIntent.getBroadcast(c, 2, new Intent(c, Act.class).setAction("done"), mut)
+                : PendingIntent.getActivity(c, 3, new Intent(c, Go.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), mut));
+        }
+        return v;
+    }
+
+    private static String empty(Context c, String kind) {
+        switch (kind) {
+            case "todos": return "할 일이 없습니다.";
+            case "gcal": return Cal.allowed(c) ? "일정이 없습니다." : "앱에서 캘린더 보기를 켜 주세요.";
+            case "ddays": return "일정이 없습니다.";
+            case "memo": return "메모가 없습니다.";
+            case "links": return "바로가기가 없습니다.";
+            case "meal": return Store.doc(c, "meal").optString("day").equals(LocalDate.now().toString()) ? "오늘 급식이 없습니다." : "급식을 받지 못했습니다.";
+            default: return "";
+        }
+    }
+
+    /** 목록 위젯의 줄 */
+    static List<Model.Row> rows(Context c, String kind) {
+        List<Model.Row> out = new ArrayList<>();
+        if (!Store.signedIn(c)) return out;
+        LocalDate today = LocalDate.now();
+        switch (kind) {
+            case "todos": return Model.todos(Store.doc(c, "todos"), Store.justDone(c));
+            case "ddays": return Model.ddayRows(Store.doc(c, "cal"), Store.doc(c, "ddays"), today);
+            case "memo":
+                String text = Store.doc(c, "memo").optString("text").trim();
+                if (!text.isEmpty()) for (String line : text.split("\n")) out.add(Model.Row.of("", line));
+                return out;
+            case "links":
+                JSONArray a = Store.doc(c, "settings").optJSONArray("links");
+                for (int i = 0; a != null && i < a.length(); i++) {
+                    JSONObject l = a.optJSONObject(i);
+                    if (l == null || !Go.web(l.optString("url"))) continue;
+                    String host = Uri.parse(l.optString("url")).getHost();
+                    Model.Row r = Model.Row.of("", l.optString("name").isEmpty() ? String.valueOf(host).replaceFirst("^www\\.", "") : l.optString("name"));
+                    r.url = l.optString("url"); out.add(r);
+                }
+                return out;
+            case "meal":
+                JSONObject m = Store.doc(c, "meal");
+                if (!m.optString("day").equals(today.toString())) return out;
+                JSONArray list = Model.arr(m, "list");
+                for (int i = 0; i < list.length(); i++) {
+                    if (list.length() > 1) out.add(Model.Row.head(list.optJSONObject(i).optString("kind")));
+                    JSONArray d = Model.arr(list.optJSONObject(i), "dishes");
+                    for (int j = 0; j < d.length(); j++) out.add(Model.Row.of("", d.optString(j)));
+                }
+                return out;
+            case "gcal":
+                List<Cal.Ev> evs = Cal.read(c, today, today.plusDays(20));
+                for (LocalDate d = today; !d.isAfter(today.plusDays(20)); d = d.plusDays(1)) {
+                    boolean head = false;
+                    for (Cal.Ev e : evs) {
+                        if (e.plan || e.from.isAfter(d) || e.to.isBefore(d)) continue;
+                        if (!head) { out.add(Model.Row.head(d.equals(today) ? "오늘" : d.getMonthValue() + "월 " + d.getDayOfMonth() + "일 (" + Model.wd(d) + ")")); head = true; }
+                        out.add(Model.Row.of(e.time.isEmpty() || !e.from.equals(d) ? "종일" : e.time, e.title));
+                    }
+                }
+                return out;
+            default: return Collections.emptyList();
+        }
+    }
+    static RemoteViews row(Context c, String kind, Model.Row r) {
+        if (r.head) { RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.r_head); v.setTextViewText(R.id.text, r.text); return v; }
+        if (kind.equals("links")) {
+            RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.r_link);
+            v.setTextViewText(R.id.text, r.text);
+            v.setOnClickFillInIntent(R.id.text, new Intent().setData(Uri.parse(r.url)));
+            return v;
+        }
+        RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.r_row);
+        boolean todo = kind.equals("todos");
+        v.setViewVisibility(R.id.check, todo ? View.VISIBLE : View.GONE);
+        v.setViewVisibility(R.id.tag, r.tag.isEmpty() ? View.GONE : View.VISIBLE);
+        v.setTextViewText(R.id.tag, r.tag);
+        v.setTextColor(R.id.tag, c.getColor(kind.equals("gcal") ? R.color.blue : R.color.red));
+        v.setViewVisibility(R.id.side, r.side.isEmpty() ? View.GONE : View.VISIBLE);
+        v.setTextViewText(R.id.side, r.side);
+        SpannableStringBuilder s = new SpannableStringBuilder();
+        add(s, r.text, c.getColor(r.done ? R.color.faint : R.color.ink), r.warn, r.done);
+        v.setTextViewText(R.id.text, s);
+        if (todo) {
+            v.setImageViewResource(R.id.check, r.done ? R.drawable.ic_on : R.drawable.ic_off);
+            v.setContentDescription(R.id.check, r.done ? "완료 풀기" : "완료로 표시");
+            v.setOnClickFillInIntent(R.id.check, new Intent().putExtra("id", r.id).putExtra("done", !r.done));
+        } else v.setOnClickFillInIntent(R.id.r, new Intent().setData(Uri.parse(HOME)));
+        return v;
+    }
+    private static void add(SpannableStringBuilder s, String text, int color, boolean bold, boolean strike) {
+        int a = s.length(); s.append(text);
+        s.setSpan(new ForegroundColorSpan(color), a, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (bold) s.setSpan(new StyleSpan(Typeface.BOLD), a, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (strike) s.setSpan(new StrikethroughSpan(), a, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+
+    private static String now(Context c, RemoteViews v, LocalDateTime t, String aside) {
+        Model.Now n = Model.now(Store.doc(c, "settings"), t);
+        v.setTextViewText(R.id.main, n.main);
+        v.setTextViewText(R.id.sub, n.sub);
+        v.setTextViewText(R.id.next, n.next);
+        v.setViewVisibility(R.id.leftbox, n.until < 0 ? View.GONE : View.VISIBLE);
+        v.setViewVisibility(R.id.next, n.next.isEmpty() ? View.GONE : View.VISIBLE);
+        // 남은 시간은 안드로이드가 스스로 1초씩 줄인다
+        long left = n.until < 0 ? 0 : (n.until * 60L - t.toLocalTime().toSecondOfDay()) * 1000;
+        v.setChronometerCountDown(R.id.left, true);
+        v.setChronometer(R.id.left, SystemClock.elapsedRealtime() + left, null, n.until >= 0);
+        return aside.isEmpty() && n.count > 0 ? "오늘 수업 " + n.count + "시간" : aside;
+    }
+    private static final int[] C = {R.id.c0, R.id.c1, R.id.c2, R.id.c3, R.id.c4, R.id.c5};
+    private static void week(Context c, RemoteViews v, LocalDateTime t) {
+        JSONObject s = Store.doc(c, "settings");
+        String[][] b = Model.bells(s);
+        int di = Model.dayIdx(t.toLocalDate()), m = t.getHour() * 60 + t.getMinute();
+        v.removeAllViews(R.id.box);
+        for (int p = -1; p < 7; p++) {
+            RemoteViews r = new RemoteViews(c.getPackageName(), R.layout.r_tt);
+            r.setTextViewText(R.id.c0, p < 0 ? "" : String.valueOf(p + 1));
+            r.setTextColor(R.id.c0, c.getColor(R.color.sub));
+            for (int d = 0; d < 5; d++) {
+                String x = p < 0 ? Model.WD[d + 1] : Model.cell(s, "tt", d, p);
+                boolean on = p >= 0 && d == di && !x.isEmpty() && Model.toMin(b[p][0]) <= m && m < Model.toMin(b[p][1]);
+                r.setTextViewText(C[d + 1], x);
+                r.setTextColor(C[d + 1], c.getColor(on ? R.color.card : p < 0 ? (d == di ? R.color.red : R.color.sub) : R.color.ink));
+                if (on) r.setInt(C[d + 1], "setBackgroundColor", c.getColor(R.color.red));
+                else if (d == di) r.setInt(C[d + 1], "setBackgroundColor", c.getColor(R.color.red_soft));
+            }
+            v.addView(R.id.box, r);
+        }
+    }
+    private static void periods(Context c, RemoteViews v, LocalDateTime t) {
+        JSONObject s = Store.doc(c, "settings"), y = Store.doc(c, "year"), ys = y.optJSONObject("years"), cfg = ys == null ? null : ys.optJSONObject(y.optString("current"));
+        String home = cfg == null ? "" : cfg.optString("homeroom");
+        String[][] b = Model.bells(s);
+        int di = Model.dayIdx(t.toLocalDate()), m = t.getHour() * 60 + t.getMinute();
+        boolean two = false;
+        if (!home.isEmpty()) for (int p = 0; p < 7; p++) two |= !Model.cell(s, "ttCls", di, p).isEmpty();
+        v.removeAllViews(R.id.box);
+        for (int p = two ? -1 : 0; p < 7; p++) {
+            RemoteViews r = new RemoteViews(c.getPackageName(), R.layout.r_period);
+            String[] x = p < 0 ? new String[]{"", "", "내 수업", home.replace("-", "학년 ") + "반"}
+                : new String[]{(p + 1) + "교시", b[p][0] + "~" + b[p][1], Model.cell(s, "tt", di, p), Model.cell(s, "ttCls", di, p)};
+            boolean on = p >= 0 && Model.toMin(b[p][0]) <= m && m < Model.toMin(b[p][1]), past = p >= 0 && Model.toMin(b[p][1]) <= m;
+            for (int i = 0; i < 4; i++) {
+                r.setTextViewText(C[i], x[i]);
+                r.setTextColor(C[i], c.getColor(on ? R.color.red : past ? R.color.faint : i < 2 || p < 0 ? R.color.sub : R.color.ink));
+            }
+            r.setViewVisibility(R.id.c3, two ? View.VISIBLE : View.GONE);
+            if (on) r.setInt(R.id.r, "setBackgroundColor", c.getColor(R.color.red_soft));
+            v.addView(R.id.box, r);
+        }
+    }
+    /** 일요일부터 토요일까지. desk.js 의 renderWeekPlan() 과 같은 차례(학사 일정, D-day, 구글, 계획) */
+    private static void plan(Context c, RemoteViews v, LocalDate today) {
+        LocalDate sun = today.minusDays(today.getDayOfWeek().getValue() % 7);
+        List<Cal.Ev> evs = Cal.read(c, sun, sun.plusDays(6));
+        List<String[]> dd = Model.ddays(Store.doc(c, "cal"), Store.doc(c, "ddays"));
+        v.removeAllViews(R.id.box);
+        for (int i = 0; i < 7; i++) {
+            LocalDate d = sun.plusDays(i);
+            SpannableStringBuilder s = new SpannableStringBuilder();
+            add(s, Model.WD[i], c.getColor(i == 0 ? R.color.red : i == 6 ? R.color.blue : R.color.ink), true, false);
+            add(s, " " + d.getMonthValue() + "." + d.getDayOfMonth(), c.getColor(R.color.sub), false, false);
+            for (String[] x : dd) if (x[0].equals(d.toString())) add(s, "\n" + x[1], c.getColor(x[2].isEmpty() ? R.color.red : Model.off(x[1]) ? R.color.warn : R.color.green), false, false);
+            for (int k = 0; k < 2; k++) for (Cal.Ev e : evs) if (e.plan == (k == 1) && !e.from.isAfter(d) && !e.to.isBefore(d))
+                add(s, "\n" + (e.time.isEmpty() || !e.from.equals(d) ? "" : e.time + " ") + e.title, c.getColor(e.done ? R.color.faint : e.plan ? R.color.ink : R.color.blue), false, e.done);
+            RemoteViews r = new RemoteViews(c.getPackageName(), i == 0 || i == 6 ? R.layout.c_we : R.layout.c_day);
+            r.setTextViewText(R.id.c0, s);
+            if (d.equals(today)) r.setInt(R.id.c0, "setBackgroundResource", R.drawable.today);
+            v.addView(R.id.box, r);
+        }
+    }
+    private Draw() {}
+}

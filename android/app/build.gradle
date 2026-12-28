@@ -1,0 +1,32 @@
+plugins { id "com.android.application" }
+
+android {
+    namespace "io.github.hoseong911.todaynote"
+    compileSdk 35
+    defaultConfig {
+        applicationId "io.github.hoseong911.todaynote"
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName "1.0.0"
+    }
+    // 서명 열쇠는 레포에 두지 않는다. GitHub Actions 가 환경 변수로 넘긴다(.github/workflows/android.yml)
+    signingConfigs {
+        release {
+            def ks = System.getenv("KEY_FILE")
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv("KEY_PASS")
+                keyAlias "gyomu"
+                keyPassword System.getenv("KEY_PASS")
+            }
+        }
+    }
+    buildTypes { release { if (System.getenv("KEY_FILE")) signingConfig signingConfigs.release } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    testOptions { unitTests { includeAndroidResources = true } }
+}
+dependencies {
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.robolectric:robolectric:4.14.1"
+}
