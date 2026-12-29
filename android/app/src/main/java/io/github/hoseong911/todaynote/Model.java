@@ -95,6 +95,15 @@ final class Model {
         return t.toLocalDate().atStartOfDay().plusMinutes(best);
     }
 
+    /** 높이 h(dp)에 들어가는 교시 수. head 는 머리줄 수 */
+    static int fit(int h, int head) { return Math.max(1, Math.min(7, h / 17 - head)); }
+    /** n 교시만 보일 때 첫 교시(0부터): 아직 안 끝난 교시부터 */
+    static int from(String[][] b, int min, int n) {
+        int p = 0;
+        while (p < 7 && toMin(b[p][1]) <= min) p++;
+        return Math.min(p, 7 - n);
+    }
+
     static JSONArray arr(JSONObject o, String key) { JSONArray a = o == null ? null : o.optJSONArray(key); return a == null ? new JSONArray() : a; }
     static JSONArray items(JSONObject doc) { return arr(doc, "items"); }
 

@@ -23,7 +23,10 @@ public final class Main extends Activity {
     private LinearLayout box;
     private String shown = "";
 
-    @Override protected void onCreate(Bundle b) { super.onCreate(b); draw(""); }
+    @Override protected void onCreate(Bundle b) { super.onCreate(b); draw("");
+        // 기기가 앱을 강제로 끄면 새로 받기 예약도 지워지므로 열 때마다 다시 건다
+        if (Draw.any(this)) { SyncJob.plan(this); SyncJob.soon(this); Draw.all(this); }
+    }
     @Override protected void onResume() { super.onResume(); if (!shown.equals(look())) draw(""); }
     /** 화면을 다시 그려야 하는지 가르는 상태(로그인, 캘린더 허락) */
     private String look() { return Store.signedIn(this) + "|" + Cal.allowed(this); }
