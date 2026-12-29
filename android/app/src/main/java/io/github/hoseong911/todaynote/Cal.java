@@ -27,11 +27,12 @@ final class Cal {
     static boolean allowed(Context c) { return c.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED; }
 
     static List<Ev> read(Context c, LocalDate from, LocalDate to) {
+        JSONObject s = Store.doc(c, "settings");
+        return read(c, from, to, s.optJSONArray("gcalPick"), s.optString("gcalCal"));
+    }
+    static List<Ev> read(Context c, LocalDate from, LocalDate to, JSONArray pick, String planCal) {
         List<Ev> out = new ArrayList<>();
         if (!allowed(c)) return out;
-        JSONObject s = Store.doc(c, "settings");
-        JSONArray pick = s.optJSONArray("gcalPick");
-        String planCal = s.optString("gcalCal");
         Set<String> want = new HashSet<>();
         for (int i = 0; pick != null && i < pick.length(); i++) want.add(pick.optString(i));
         Set<Long> plan = new HashSet<>(), show = new HashSet<>();

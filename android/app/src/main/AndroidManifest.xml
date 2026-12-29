@@ -6,14 +6,37 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
-    <application android:label="교무노트 위젯" android:icon="@mipmap/ic_launcher" android:theme="@style/App"
+    <queries>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.HOME" /></intent>
+    </queries>
+    <application android:label="교무노트" android:icon="@mipmap/ic_launcher" android:theme="@style/App"
         android:allowBackup="false" android:usesCleartextTraffic="false">
-        <activity android:name=".Main" android:exported="true" android:windowSoftInputMode="adjustResize">
+        <activity android:name=".Main" android:label="교무노트 위젯" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".Swap" android:exported="true" android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:taskAffinity="" android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".Desk" android:exported="false" android:launchMode="singleTask" android:stateNotNeeded="true"
+            android:taskAffinity="io.github.hoseong911.todaynote.desk" android:theme="@style/Desk" android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode|fontScale|locale|layoutDirection" />
+        <!-- 홈 후보. 평소에는 꺼 두고 Swap 이 켜고 끈다. 이름을 바꾸면 Swap.java 도 같이 고친다 -->
+        <activity-alias android:name=".Home" android:targetActivity=".Desk" android:exported="true" android:enabled="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+        <activity android:name=".Apps" android:exported="false" android:theme="@style/Desk" android:excludeFromRecents="true" />
         <activity android:name=".Go" android:exported="false" android:theme="@android:style/Theme.NoDisplay"
             android:taskAffinity="" android:excludeFromRecents="true" />
         <receiver android:name=".Act" android:exported="false" />

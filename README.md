@@ -4,7 +4,7 @@
 
 - 웹: https://hoseong911.github.io/today-note/
 - 윈도 앱: Releases 의 setup.exe
-- 갤럭시 홈 화면 위젯: Releases 의 gyomu-widget.apk
+- 갤럭시 홈 화면(대시보드 그대로)과 홈 화면 위젯: Releases 의 gyomu-widget.apk
 - 나이스 출결 넣기 크롬 확장: `neis-ext/읽어주세요.md`
 
 빌드가 없다. 시험은 `npm ci` 다음 `npm test`.

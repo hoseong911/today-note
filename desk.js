@@ -10,6 +10,7 @@ import { WIDGETS, widgetDef, DEFAULT_GRID, DEFAULT_PAGES, MAX_PAGES, GRID_MIN, G
 import { loadHoclass, loadLessons, loadSubmissions, setAbsent, fillLessonDate,
          nameChanges, snapshotNames, clsToRoom, studentNoOf, loadRegister, roomToCls,
          loadGrade, loadNote, saveNote, AREA_NAMES, GRADE_AREAS } from "./hoclass.js";
+import { homeApp } from "./homeapp.js";
 
 const $ = (id) => document.getElementById(id);
 const step = (m) => { try { window.__deskShow("단계", m); } catch (e) {} };
@@ -877,9 +878,12 @@ const GCAL_STEPS = [
   { done: false, text: "파베 콘솔의 Authentication 메뉴, Sign-in method 탭에서 Google 켜기" },
   { done: true,  text: "구글 클라우드에서 Calendar API 켜기" },
 ];
+/* 홈 화면 앱에서는 구글이 앱 안 로그인을 막으므로 기기에 든 구글 캘린더를 읽는다. 계획을 구글로 보내는 일은 하지 않는다. */
+const gcalLinked = () => homeApp ? homeApp.calOk() : !!GCal.savedToken();
 let gcalBusy = false, gcalErr = "", gcalStep = 0, gcalDays = [], gcalAt = 0;
 
 async function gcalConnect() {
+  if (homeApp) { homeApp.askCal(); return; }
   if (gcalBusy) return;
   gcalBusy = true; gcalErr = ""; gcalStep = 0; renderGcal();
   try {
@@ -894,13 +898,17 @@ async function gcalConnect() {
 /* 가져올 캘린더(설정 업무 탭에서 고름). 고른 적이 없으면 기본 캘린더만 */
 const gcalPicked = () => Array.isArray(state.gcalPick) ? state.gcalPick : ["primary"];
 async function listPicked(token, opts) {
+  if (homeApp) {
+    const from = opts.start || todayKey();
+    return JSON.parse(homeApp.events(from, opts.end ? addDaysIso(opts.end, -1) : addDaysIso(from, opts.days), JSON.stringify(gcalPicked()), state.gcalCal || ""));
+  }
   const lists = await Promise.all(gcalPicked().map(cal => GCal.listEvents(token, { ...opts, cal })));
   return lists.flat();
 }
 async function gcalLoad(tokenMaybe) {
   const keep = GCal.savedToken();
   const token = tokenMaybe || (keep && keep.token);
-  if (!token) { gcalDays = []; return; }
+  if (!token && !(homeApp && gcalLinked())) { gcalDays = []; return; }
   try {
     gcalDays = GCal.byDay(await listPicked(token, { days: 21, max: 30 }));
     gcalAt = Date.now(); gcalErr = ""; gcalStep = 0;
@@ -973,7 +981,7 @@ function planCalBlock() {
 }
 /* 설정 업무 탭: 위젯의 연결 단추와 같은 일을 한다 */
 function gcalSection() {
-  const linked = !!GCal.savedToken(), n = gcalDays.reduce((a, d) => a + d.items.length, 0);
+  const linked = gcalLinked(), n = gcalDays.reduce((a, d) => a + d.items.length, 0);
   const note = h("p", { class: "set-state", id: "gcalSetNote", text: !signedIn ? "로그인하면 쓸 수 있습니다."
     : gcalErr || (linked ? `연결되어 있습니다. 앞으로 3주 일정 ${n}건이 위젯과 주간 계획에 보입니다.` : "연결하면 위젯과 주간 계획에 내 일정이 보입니다.") });
   return setSec(["구글 캘린더", signedIn ? h("button", { class: "btn small secondary", type: "button", id: "gcalSet",
@@ -981,14 +989,14 @@ function gcalSection() {
         if (linked) { await gcalLoad(); renderGcal(); gcalMonths.clear(); planSync(); } else await gcalConnect();
         renderSet();
       } }) : null, note], [
-    signedIn ? gcalPickBlock() : null, signedIn ? planCalBlock() : null]);
+    signedIn && !homeApp ? gcalPickBlock() : null, signedIn && !homeApp ? planCalBlock() : null]);
 }
 function renderGcal() {
   if (booted) renderWeekPlan();
   const box = $("gcalBody");
   if (!box) return;
   const btn = $("gcalBtn");
-  const linked = !!GCal.savedToken();
+  const linked = gcalLinked();
   btn.hidden = !signedIn;
   btn.textContent = gcalBusy ? "연결 중…" : linked ? "새로 받기" : "연결";
   btn.onclick = () => { if (linked) gcalLoad().then(renderGcal); else gcalConnect(); };
@@ -1371,7 +1379,7 @@ function openApp(user) {
   $("gate").hidden = true;
   $("app").hidden = false;
   cloud = cloudRef;
-  if (GCal.savedToken()) gcalLoad().then(() => { renderGcal(); planSync(); });
+  if (gcalLinked()) gcalLoad().then(() => { renderGcal(); planSync(); });
   renderGcal();
   setSync("", "연결 중");
   const loadTimer = setTimeout(() => { if (!C.confirmed) setSync("warn", "저장소에 연결하는 중입니다. 그동안 이 브라우저에 저장됩니다."); }, 10000);
@@ -1484,7 +1492,7 @@ if (TW) {
 
 let inFrame = true;
 try { inFrame = window.self !== window.top; } catch (e) {}
-if (!inFrame && !window.__TAURI__) {
+if (!inFrame && !window.__TAURI__ && !homeApp) {
   $("toPreview").hidden = false;
   $("toPreview").addEventListener("click", () => { window.open("./preview.html", "_blank", "noopener"); });
 }
@@ -4914,11 +4922,11 @@ function gcalOn(d) {
 }
 async function loadGcalMonth(ym) {
   const keep = GCal.savedToken();
-  if (!keep || gcalMonths.has(ym)) return;
+  if (!gcalLinked() || gcalMonths.has(ym)) return;
   gcalMonths.set(ym, []);
   const [y, m] = ym.split("-").map(Number);
   const end = m === 12 ? `${y + 1}-01-01` : `${y}-${pad(m + 1)}-01`;
-  try { gcalMonths.set(ym, GCal.byDay(await listPicked(keep.token, { start: ym + "-01", end, max: 250 }))); renderNbSoft(); }
+  try { gcalMonths.set(ym, GCal.byDay(await listPicked(keep && keep.token, { start: ym + "-01", end, max: 250 }))); renderNbSoft(); }
   catch (e) { gcalMonths.delete(ym); }
 }
 
@@ -4965,6 +4973,7 @@ setInterval(() => { if (document.visibilityState !== "hidden") planSync(); }, 12
 
 /* 계획 줄 상태: 연결 단추(기능)와 구글과 맞춘 때, 안 보낸 것(안내). 머리줄(hd)에 넘기는 조각 둘이다. */
 function planStatus(pre = "") {
+  if (homeApp) return [null, null];
   // 잠금을 풀고 처음 계획 화면을 열 때 한 번 맞춘다(그 뒤로는 2분마다, 고친 뒤에)
   if (!planKicked && GCal.savedToken()) { planKicked = true; planSyncSoon(); }
   const linked = !!GCal.savedToken(), n = unsent(plansOf());
@@ -5906,6 +5915,27 @@ booted = true;
 renderAll(); renderClass(); tick();
 setInterval(tick, 1000);
 setSync("", "연결 중");
+
+/* 갤럭시 홈 화면 앱: 왼쪽 아래에 앱 목록과 원래 홈으로 가는 단추를 세운다 */
+if (homeApp) {
+  const bar = $("homebar");
+  const drawBar = () => bar.replaceChildren(
+    h("button", { type: "button", id: "homeApps", text: "앱", onclick: () => homeApp.apps() }),
+    h("button", { type: "button", id: "homeSwap", text: homeApp.swapName(), onclick: () => homeApp.swap() }));
+  drawBar(); bar.hidden = false;
+  document.documentElement.classList.add("in-home");
+  window.addEventListener("gyomu-home", drawBar);
+  window.addEventListener("gyomu-first", () => { if (document.querySelector(".modal-back")) return; if (setOpen) closeSet(); gotoPage(1); });
+  window.addEventListener("gyomu-cal", () => { if (!signedIn) return; gcalMonths.clear(); gcalLoad().then(() => { renderGcal(); renderNbSoft(); if (setOpen) renderSet(); }); });
+  // 기기의 뒤로 단추. 한 일이 있으면 true
+  window.gyomuBack = () => {
+    if (document.querySelector(".modal-back")) { closeModal(); return true; }
+    if (setOpen) { closeSet(); return true; }
+    if (curPage !== 1) { gotoPage(1); return true; }
+    return false;
+  };
+  homeApp.ready();
+}
 window.__deskReady = true;   // index.html 의 안내가 이걸 본다
 step("화면 불러오기 완료");
 connect();

@@ -123,7 +123,7 @@ const offDay = (() => { const n = new Date();
     if (d.getDay() >= 1 && d.getDay() <= 5) return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(i).padStart(2, "0")}`; }
   return ""; })();
 const errs = [], saved = [];
-function device(ls = {}) {        // ls: 이 기기 브라우저에 미리 있던 localStorage
+function device(ls = {}, home = null) {        // home: 갤럭시 홈 화면 앱인 척. ls: 이 기기 브라우저에 미리 있던 localStorage
   const dom = new JSDOM(fs.readFileSync(path.join(DIR, "index.html"), "utf8"), {
     runScripts: "outside-only", url: "https://hoseong911.github.io/today-note/", pretendToBeVisual: true,
   });
@@ -134,6 +134,7 @@ function device(ls = {}) {        // ls: 이 기기 브라우저에 미리 있�
   d.head.append(style);
   Object.defineProperty(w, "crypto", { value: webcrypto });
   w.TextEncoder = TextEncoder; w.TextDecoder = TextDecoder;
+  if (home) w.GyomuHome = home;
   w.__FB__ = makeFB();
   w.__GCAL__ = {
     savedToken: () => gfake.token ? { token: gfake.token } : null, forgetToken: () => { gfake.token = null; },
@@ -203,6 +204,7 @@ function device(ls = {}) {        // ls: 이 기기 브라우저에 미리 있�
     .replace(/^import \* as Neis from "\.\/neis\.js";$/m, "const Neis = window.__NEIS__;")
     .replace(/^import \{ icon as svgIc, resolveIcon \} from "\.\/shared\/icons\.js";$/m,
              "const svgIc = icon;")
+    .replace(/^import \{ homeApp \} from "\.\/homeapp\.js";$/m, "const homeApp = window.GyomuHome || null;")
     .replace(/^import \{ hwpxText \} from "\.\/shared\/hwpx-text\.js";$/m,
              "const hwpxText = () => { throw new Error(\"한글 파일은 시험에서 안 엽니다\"); };");
   const code = sideCode + "\n" + deskCode;
@@ -2160,6 +2162,31 @@ function checkDailyWeek() {
   assert(A.$("tools").classList.contains("alert"), "저장이 어긋나면 우상단 도구가 저절로 보인다");
   await until(() => A.$("sync").textContent.includes("모든 기기에 저장"), "스스로 다시 붙는다", 30000);
   assert(!A.$("tools").classList.contains("alert"), "다시 붙으면 도구가 다시 숨는다");
+
+  /* ---------- 갤럭시 홈 화면 앱(homeapp.js, android/ 의 Desk.java) ---------- */
+  assert(A.$("homebar").hidden, "브라우저에서는 홈 단추가 없다");
+  {
+    const did = []; let cal = false;
+    const H = device({}, { apps: () => did.push("apps"), swap: () => did.push("swap"), swapName: () => "One UI 홈", ready: () => did.push("ready"),
+      calOk: () => cal, askCal: () => did.push("askCal"),
+      events: (from, to, pick, planCal) => { did.push([from, to, JSON.parse(pick), planCal]); return JSON.stringify([{ at: from, allDay: true, time: "", title: "기기 일정" }]); } });
+    assert(did.includes("ready") && !H.$("homebar").hidden && H.$("toPreview").hidden, "앱 안에서는 왼쪽 아래 단추가 뜬다");
+    H.$("homeApps").click(); H.$("homeSwap").click();
+    assert(did.includes("apps") && did.includes("swap"), "앱 목록과 홈 바꾸기를 앱에 넘긴다");
+    await until(() => !H.$("gate").hidden, "앱 안 로그인 문");
+    H.fill("gateEmail", "ho0911seong@gmail.com"); H.fill("gatePass", "계정비밀번호"); H.submit("gateForm");
+    await until(() => !H.$("app").hidden && H.$("gcalBtn").textContent === "연결", "앱 안 로그인");
+    H.$("gcalBtn").click();
+    assert(did.includes("askCal"), "구글 로그인 대신 기기 캘린더 허락을 묻는다");
+    cal = true; H.w.dispatchEvent(new H.w.Event("gyomu-cal"));
+    await until(() => H.$("gcalBody").textContent.includes("기기 일정"), "기기에 든 일정이 뜬다");
+    assert(did.some(x => Array.isArray(x) && x[0] === todayKey() && x[1] > x[0] && x[2].length), "고른 캘린더를 앱에 넘긴다");
+    H.go("업무");
+    assert(H.w.gyomuBack() === true && !H.$("deck").hidden, "뒤로 단추는 대시보드로");
+    assert(H.w.gyomuBack() === false, "대시보드에서는 할 일이 없다");
+    H.$("toolSet").click(); assert(H.w.gyomuBack() === true && H.$("setPanel").hidden, "뒤로 단추가 설정을 닫는다");
+    H.go("업무"); H.w.dispatchEvent(new H.w.Event("gyomu-first")); assert(!H.$("deck").hidden, "홈 단추를 누르면 대시보드로");
+  }
 
   /* ---------- 나가기 ---------- */
   A.$("signOut").click();
