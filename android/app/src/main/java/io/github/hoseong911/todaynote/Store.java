@@ -30,6 +30,10 @@ final class Store {
     static Set<String> justDone(Context c) { return new HashSet<>(sp(c).getStringSet("just", new HashSet<>())); }
     static void justDone(Context c, Set<String> v) { sp(c).edit().putStringSet("just", v).apply(); }
 
+    /** 글자 크기 배율. 앱의 「글자 크기」에서 고른다 */
+    static float scale(Context c) { return sp(c).getFloat("scale", 1f); }
+    static void scale(Context c, float v) { sp(c).edit().putFloat("scale", v).commit(); }
+
     static boolean signedIn(Context c) { return sp(c).contains("rt"); }
     static void signOut(Context c) { sp(c).edit().clear().commit(); Api.forget(); }
 

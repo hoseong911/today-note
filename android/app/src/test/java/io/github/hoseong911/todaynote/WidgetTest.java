@@ -74,7 +74,7 @@ public class WidgetTest {
     }
     @Test public void 작은_칸에_들어갈_교시() throws Exception {
         String[][] b = Model.bells(settings());
-        assertEquals(7, Model.fit(300, 1)); assertEquals(1, Model.fit(10, 1)); assertEquals(3, Model.fit(54, 0));
+        assertEquals(7, Model.fit(300, 1, 1)); assertEquals(1, Model.fit(10, 1, 1)); assertEquals(3, Model.fit(68, 0, 1));
         assertEquals(0, Model.from(b, 8 * 60, 3)); assertEquals("3교시부터", 2, Model.from(b, 10 * 60 + 50, 3));
         assertEquals("끝난 뒤에는 뒤 세 교시", 4, Model.from(b, 17 * 60, 3)); assertEquals(0, Model.from(b, 17 * 60, 7));
     }
@@ -104,10 +104,11 @@ public class WidgetTest {
     /** 위젯을 실제로 그려 build/shots 에 사진으로 남긴다. 그리다 막히면(위젯에 못 쓰는 부품 등) 여기서 걸린다. */
     @Test public void 위젯을_모두_그린다() throws Exception {
         File dir = new File("build/shots"); dir.mkdirs();
-        for (Object[] k : Draw.KINDS) for (boolean in : new boolean[]{true, false}) for (int[] wh : new int[][]{size((String) k[0]), {240, 150}, {160, 110}, {150, 70}, {75, 160}, {75, 70}}) {
+        for (float big : new float[]{1f, 1.5f}) for (Object[] k : Draw.KINDS) for (boolean in : new boolean[]{true, false}) for (int[] wh : new int[][]{size((String) k[0]), {240, 150}, {160, 110}, {150, 70}, {75, 160}, {75, 70}}) {
             String kind = (String) k[0];
             boolean first = wh[0] == size(kind)[0];
             if (!in && !first) continue;
+            Store.scale(c, big);
             if (in) Store.sp(c).edit().putString("rt", "x.y").commit(); else Store.sp(c).edit().remove("rt").commit();
             FrameLayout f = new FrameLayout(c);
             View v = Draw.build(c, kind, 1, wh[0], wh[1]).apply(c, f); f.addView(v, new FrameLayout.LayoutParams(-1, -1));
@@ -115,15 +116,22 @@ public class WidgetTest {
             if (list instanceof AbsListView) {
                 ViewGroup p = (ViewGroup) list.getParent(); int at = p.indexOfChild(list);
                 LinearLayout l = new LinearLayout(c); l.setOrientation(LinearLayout.VERTICAL);
-                for (Model.Row r : Draw.rows(c, kind)) l.addView(Draw.row(c, kind, r, wh[0]).apply(c, l));
+                for (Model.Row r : Draw.rows(c, kind, wh[1])) l.addView(Draw.row(c, kind, r, wh[0]).apply(c, l));
                 p.removeView(list); p.addView(l, at, list.getLayoutParams());
             }
             for (int i = 0; i < 2; i++) { f.measure(View.MeasureSpec.makeMeasureSpec(wh[0], View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(wh[1], View.MeasureSpec.EXACTLY)); f.layout(0, 0, wh[0], wh[1]); }
             Bitmap b = Bitmap.createBitmap(wh[0], wh[1], Bitmap.Config.ARGB_8888);
             f.draw(new Canvas(b));
-            try (FileOutputStream o = new FileOutputStream(new File(dir, kind + (in ? "" : "_out") + (first ? "" : "_" + wh[0] + "x" + wh[1]) + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
+            try (FileOutputStream o = new FileOutputStream(new File(dir, kind + (big > 1 ? "_big" : "") + (in ? "" : "_out") + (first ? "" : "_" + wh[0] + "x" + wh[1]) + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
             if (!in && !kind.equals("clock")) assertEquals("눌러서 로그인해 주세요.", ((TextView) v.findViewById(R.id.none)).getText().toString());
         }
+    }
+    @Test public void 앱_화면에서_글자_크기를_고른다() throws Exception {
+        Main a = org.robolectric.Robolectric.buildActivity(Main.class).setup().get();
+        java.util.ArrayList<View> v = new java.util.ArrayList<>();
+        a.getWindow().getDecorView().findViewsWithText(v, "아주 크게", View.FIND_VIEWS_WITH_TEXT);
+        assertEquals(1, v.size()); v.get(0).performClick();
+        assertEquals(1.5f, Store.scale(c), 0);
     }
     private static int[] size(String k) {
         switch (k) { case "plan": return new int[]{620, 230}; case "tt": return new int[]{400, 300}; case "now": case "links": case "clock": return new int[]{320, 170}; case "periods": return new int[]{300, 300}; default: return new int[]{300, 260}; }

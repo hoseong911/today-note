@@ -92,6 +92,14 @@ public final class Main extends Activity {
         put(text("홈 화면에 놓을 위젯", 18, R.color.ink, true), -2, 28);
         AppWidgetManager m = AppWidgetManager.getInstance(this);
         for (Object[] k : Draw.KINDS) put(btn((String) k[1], false, v -> { if (m.isRequestPinAppWidgetSupported()) m.requestPinAppWidget(new ComponentName(this, (Class<?>) k[2]), null, null); }), dp(46), 8);
+        put(text("글자 크기", 18, R.color.ink, true), -2, 28);
+        LinearLayout row = put(new LinearLayout(this), dp(46), 8);
+        String[] names = {"보통", "크게", "아주 크게"};
+        for (int i = 0; i < 3; i++) {
+            float f = Draw.SCALES[i];
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1); if (i > 0) p.leftMargin = dp(8);
+            row.addView(btn(names[i], Store.scale(this) == f, v -> { Store.scale(this, f); Draw.all(this); draw(""); }), p);
+        }
         put(btn("로그아웃", false, v -> { Store.signOut(this); Draw.all(this); draw(""); }), dp(46), 28);
     }
 }

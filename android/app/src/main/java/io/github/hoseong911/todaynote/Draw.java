@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
@@ -30,6 +31,18 @@ import java.util.List;
 /** 위젯 하나를 그린다. kind 는 grid.js 의 위젯 이름과 같다. */
 final class Draw {
     static final String HOME = "https://hoseong911.github.io/today-note/";
+    static final float[] SCALES = {1f, 1.25f, 1.5f};
+    private static final int TITLE = 17, BODY = 19, SUB = 15;
+    private static void sp(RemoteViews v, int id, float size) { v.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_SP, size); }
+    /** 표 한 칸(dp)에 들어가는 가장 큰 글자. 칸이 크면 같이 커진다 */
+    private static float cell(float w, float h, float scale, String... texts) {
+        Paint p = new Paint(); p.setTextSize(100);
+        float wide = 100;
+        for (String t : texts) wide = Math.max(wide, p.measureText(t));
+        return Math.max(8, Math.min(Math.min(26 * scale, h * .66f), (w - 5) * 100 / wide));
+    }
+    private static void size(RemoteViews v, int id, float dp) { v.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_DIP, dp); }
+
     static final Object[][] KINDS = {
         {"clock", "시계", W.Clock.class}, {"now", "지금 수업", W.Now.class}, {"periods", "오늘 시간표", W.Periods.class}, {"tt", "주간 시간표", W.Week.class},
         {"todos", "할 일", W.Todos.class}, {"plan", "주간 계획", W.Plan.class}, {"ddays", "학사 일정", W.Ddays.class}, {"gcal", "구글 캘린더", W.Gcal.class},
@@ -48,6 +61,13 @@ final class Draw {
         for (Object[] k : KINDS) if (m.getAppWidgetIds(new ComponentName(c, (Class<?>) k[2])).length > 0) return true;
         return false;
     }
+    /** 낮은 칸에서는 묶음 이름을 빼고 내용부터 보인다. 구글 캘린더는 날짜라 남긴다 */
+    static List<Model.Row> rows(Context c, String kind, int h) {
+        List<Model.Row> r = new ArrayList<>(rows(c, kind));
+        if (h < 130 && !kind.equals("gcal")) r.removeIf(x -> x.head);
+        return r;
+    }
+    static int height(Context c, int id) { return opt(AppWidgetManager.getInstance(c).getAppWidgetOptions(id), AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT); }
     /** 목록 줄이 쓸 폭: 눕힌 것과 세운 것 가운데 좁은 쪽 */
     static int width(Context c, int id) { return opt(AppWidgetManager.getInstance(c).getAppWidgetOptions(id), AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH); }
     static String name(String kind) { for (Object[] k : KINDS) if (k[0].equals(kind)) return (String) k[1]; return ""; }
@@ -85,6 +105,8 @@ final class Draw {
         boolean head = h >= 110 && w >= 140;   // 작으면 제목 줄을 접어 내용에 자리를 준다
         int pad = w < 130 || h < 110 ? 8 : 12, inW = w - pad * 2, inH = h - pad * 2 - (head ? 32 : 0);
         pad(c, v, pad);
+        float f = Store.scale(c);
+        sp(v, R.id.title, TITLE * Math.min(f, 1.2f)); sp(v, R.id.aside, SUB * Math.min(f, 1.2f)); sp(v, R.id.none, SUB * f);
         v.setViewVisibility(R.id.head, head ? View.VISIBLE : View.GONE);
         v.setTextViewText(R.id.title, name(kind));
         v.setOnClickPendingIntent(R.id.root, in ? open(c, HOME) : login(c));
@@ -176,27 +198,29 @@ final class Draw {
         }
     }
     static RemoteViews row(Context c, String kind, Model.Row r, int w) {
-        if (r.head) { RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.r_head); v.setTextViewText(R.id.text, r.text); return v; }
+        float f = Store.scale(c);
+        if (r.head) { RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.r_head); sp(v, R.id.text, SUB * f); v.setTextViewText(R.id.text, r.text); return v; }
         if (kind.equals("links")) {
             RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.r_link);
-            v.setTextViewText(R.id.text, r.text);
+            v.setTextViewText(R.id.text, r.text); sp(v, R.id.text, BODY * Math.min(f, 1.25f));
             v.setOnClickFillInIntent(R.id.text, new Intent().setData(Uri.parse(r.url)));
             return v;
         }
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.r_row);
         boolean todo = kind.equals("todos");
         v.setViewVisibility(R.id.check, todo ? View.VISIBLE : View.GONE);
-        boolean tight = w < 150;   // 좁으면 앞 글자를 글 안에 붙인다
+        sp(v, R.id.tag, SUB * f); sp(v, R.id.side, SUB * f);
+        boolean tight = w < 160 * f;   // 좁으면 앞 글자를 글 안에 붙인다
         v.setViewVisibility(R.id.tag, tight || r.tag.isEmpty() ? View.GONE : View.VISIBLE);
         v.setTextViewText(R.id.tag, r.tag);
         v.setTextColor(R.id.tag, c.getColor(kind.equals("gcal") ? R.color.blue : R.color.red));
-        v.setViewVisibility(R.id.side, r.side.isEmpty() || w < 220 ? View.GONE : View.VISIBLE);
+        v.setViewVisibility(R.id.side, r.side.isEmpty() || w < 230 * f ? View.GONE : View.VISIBLE);
         v.setTextViewText(R.id.side, r.side);
         SpannableStringBuilder s = new SpannableStringBuilder();
         if (tight && !r.tag.isEmpty()) add(s, r.tag + " ", c.getColor(kind.equals("gcal") ? R.color.blue : R.color.red), true, false);
         add(s, r.text, c.getColor(r.done ? R.color.faint : R.color.ink), r.warn, r.done);
         v.setTextViewText(R.id.text, s);
-        if (tight) v.setTextViewTextSize(R.id.text, TypedValue.COMPLEX_UNIT_SP, 13);
+        sp(v, R.id.text, (tight ? 16 : BODY) * f);
         if (todo) {
             v.setImageViewResource(R.id.check, r.done ? R.drawable.ic_on : R.drawable.ic_off);
             v.setContentDescription(R.id.check, r.done ? "완료 풀기" : "완료로 표시");
@@ -212,17 +236,18 @@ final class Draw {
     }
 
     private static String now(Context c, RemoteViews v, LocalDateTime t, String aside, int w, int h) {
+        float f = Store.scale(c);
         Model.Now n = Model.now(Store.doc(c, "settings"), t);
         v.setTextViewText(R.id.main, n.main);
         v.setTextViewText(R.id.sub, n.sub);
         v.setTextViewText(R.id.next, n.next);
         v.setViewVisibility(R.id.leftbox, n.until < 0 ? View.GONE : View.VISIBLE);
-        v.setViewVisibility(R.id.sub, w < 170 ? View.GONE : View.VISIBLE);
-        v.setViewVisibility(R.id.next, n.next.isEmpty() || h < 75 || w < 190 ? View.GONE : View.VISIBLE);
+        v.setViewVisibility(R.id.sub, w < 200 * f ? View.GONE : View.VISIBLE);
+        v.setViewVisibility(R.id.next, n.next.isEmpty() || h < 90 * f || w < 240 * f ? View.GONE : View.VISIBLE);
         // 남은 시간은 안드로이드가 스스로 1초씩 줄인다
         long left = n.until < 0 ? 0 : (n.until * 60L - t.toLocalTime().toSecondOfDay()) * 1000;
-        v.setTextViewTextSize(R.id.left, TypedValue.COMPLEX_UNIT_SP, w < 90 ? 12 : 15);
-        v.setViewPadding(R.id.leftbox, 0, 0, w < 170 ? Math.round(8 * c.getResources().getDisplayMetrics().density) : 0, 0);
+        sp(v, R.id.sub, BODY * f); sp(v, R.id.next, SUB * f); sp(v, R.id.left, w < 90 ? 13 : Math.min(BODY * f, h * .3f));
+        v.setViewPadding(R.id.leftbox, 0, 0, w < 200 * f ? Math.round(8 * c.getResources().getDisplayMetrics().density) : 0, 0);
         v.setChronometerCountDown(R.id.left, true);
         v.setChronometer(R.id.left, SystemClock.elapsedRealtime() + left, null, n.until >= 0);
         return aside.isEmpty() && n.count > 0 ? "오늘 수업 " + n.count + "시간" : aside;
@@ -234,13 +259,18 @@ final class Draw {
         int di = Model.dayIdx(t.toLocalDate()), m = t.getHour() * 60 + t.getMinute();
         v.removeAllViews(R.id.box);
         // 좁으면 오늘부터 들어가는 요일만, 낮으면 지금 교시부터 들어가는 교시만
-        int days = Math.max(1, Math.min(5, (w - 22) / 34)), d0 = Math.min(Math.max(di, 0), 5 - days);
-        int n = Model.fit(h, 1), p0 = Model.from(b, di < 0 ? -1 : m, n);
+        float f = Store.scale(c);
+        int days = Math.max(1, Math.min(5, (int) ((w - 22) / (36 * f)))), d0 = Math.min(Math.max(di, 0), 5 - days);
+        int n = Model.fit(h, 1, f), p0 = Model.from(b, di < 0 ? -1 : m, n);
+        List<String> seen = new ArrayList<>();
+        for (int d = d0; d < d0 + days; d++) for (int p = 0; p < 7; p++) seen.add(Model.cell(s, "tt", d, p));
+        float rowH = h / (n + 1f), dp = cell(w / (days + .7f), rowH, f, seen.toArray(new String[0]));
         for (int q = -1; q < n; q++) {
             int p = q < 0 ? -1 : p0 + q;
             RemoteViews r = new RemoteViews(c.getPackageName(), R.layout.r_tt);
             r.setTextViewText(R.id.c0, p < 0 ? "" : String.valueOf(p + 1));
             r.setTextColor(R.id.c0, c.getColor(R.color.sub));
+            for (int id : C) size(r, id, dp);
             for (int d = 0; d < 5; d++) {
                 String x = p < 0 ? Model.WD[d + 1] : Model.cell(s, "tt", d, p);
                 boolean on = p >= 0 && d == di && !x.isEmpty() && Model.toMin(b[p][0]) <= m && m < Model.toMin(b[p][1]);
@@ -260,9 +290,14 @@ final class Draw {
         int di = Model.dayIdx(t.toLocalDate()), m = t.getHour() * 60 + t.getMinute();
         boolean two = false;
         if (!home.isEmpty()) for (int p = 0; p < 7; p++) two |= !Model.cell(s, "ttCls", di, p).isEmpty();
-        two &= w >= 130;
+        float f = Store.scale(c);
+        two &= w >= 140 * f;
+        boolean time = w >= 230 * f;
         v.removeAllViews(R.id.box);
-        int n = Model.fit(h, two ? 1 : 0), p0 = Model.from(b, m, n);
+        int n = Model.fit(h, two ? 1 : 0, f), p0 = Model.from(b, m, n);
+        List<String> seen = new ArrayList<>();
+        for (int p = 0; p < 7; p++) { seen.add(Model.cell(s, "tt", di, p)); if (two) seen.add(Model.cell(s, "ttCls", di, p)); }
+        float unit = w / (.8f + 1.5f + (time ? 1.5f : 0) + (two ? 1.5f : 0)), rowH = h / (n + (two ? 1f : 0)), dp = cell(unit * 1.5f, rowH, f, seen.toArray(new String[0]));
         for (int q = two ? -1 : 0; q < n; q++) {
             int p = q < 0 ? -1 : p0 + q;
             RemoteViews r = new RemoteViews(c.getPackageName(), R.layout.r_period);
@@ -271,9 +306,10 @@ final class Draw {
             boolean on = p >= 0 && Model.toMin(b[p][0]) <= m && m < Model.toMin(b[p][1]), past = p >= 0 && Model.toMin(b[p][1]) <= m;
             for (int i = 0; i < 4; i++) {
                 r.setTextViewText(C[i], x[i]);
+                size(r, C[i], i > 1 && p >= 0 ? dp : Math.min(dp, cell(unit * (i == 0 ? .8f : 1.5f), rowH, f, x[i])));
                 r.setTextColor(C[i], c.getColor(on ? R.color.red : past ? R.color.faint : i < 2 || p < 0 ? R.color.sub : R.color.ink));
             }
-            r.setViewVisibility(R.id.c1, w < 210 ? View.GONE : View.VISIBLE);
+            r.setViewVisibility(R.id.c1, time ? View.VISIBLE : View.GONE);
             r.setViewVisibility(R.id.c3, two ? View.VISIBLE : View.GONE);
             if (on) r.setInt(R.id.r, "setBackgroundColor", c.getColor(R.color.red_soft));
             v.addView(R.id.box, r);
@@ -281,7 +317,8 @@ final class Draw {
     }
     /** 일요일부터 토요일까지. desk.js 의 renderWeekPlan() 과 같은 차례(학사 일정, D-day, 구글, 계획) */
     private static void plan(Context c, RemoteViews v, LocalDate today, int w) {
-        int days = w >= 330 ? 7 : Math.max(1, w / 56);   // 이레가 안 들어가면 오늘부터 들어가는 날만
+        float f = Store.scale(c);
+        int days = w >= 440 * f ? 7 : Math.max(1, Math.min(6, (int) (w / (74 * f))));   // 이레가 안 들어가면 오늘부터 들어가는 날만
         LocalDate sun = days == 7 ? today.minusDays(today.getDayOfWeek().getValue() % 7) : today;
         List<Cal.Ev> evs = Cal.read(c, sun, sun.plusDays(6));
         List<String[]> dd = Model.ddays(Store.doc(c, "cal"), Store.doc(c, "ddays"));
@@ -296,7 +333,7 @@ final class Draw {
             for (int k = 0; k < 2; k++) for (Cal.Ev e : evs) if (e.plan == (k == 1) && !e.from.isAfter(d) && !e.to.isBefore(d))
                 add(s, "\n" + (e.time.isEmpty() || !e.from.equals(d) ? "" : e.time + " ") + e.title, c.getColor(e.done ? R.color.faint : e.plan ? R.color.ink : R.color.blue), false, e.done);
             RemoteViews r = new RemoteViews(c.getPackageName(), days == 7 && (i == 0 || i == 6) ? R.layout.c_we : R.layout.c_day);
-            r.setTextViewText(R.id.c0, s);
+            r.setTextViewText(R.id.c0, s); sp(r, R.id.c0, 16 * f);
             if (d.equals(today)) r.setInt(R.id.c0, "setBackgroundResource", R.drawable.today);
             v.addView(R.id.box, r);
         }

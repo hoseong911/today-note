@@ -17,7 +17,7 @@ public final class Rows extends RemoteViewsService {
         private List<Model.Row> rows = new ArrayList<>();
         F(Context c, String kind, int id) { this.c = c; this.kind = kind; this.id = id; }
         @Override public void onCreate() {}
-        @Override public void onDataSetChanged() { rows = Draw.rows(c, kind); w = Draw.width(c, id); }
+        @Override public void onDataSetChanged() { rows = Draw.rows(c, kind, Draw.height(c, id)); w = Draw.width(c, id); }
         @Override public void onDestroy() {}
         @Override public int getCount() { return rows.size(); }
         @Override public RemoteViews getViewAt(int i) { return i < rows.size() ? Draw.row(c, kind, rows.get(i), w) : null; }
