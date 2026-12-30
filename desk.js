@@ -2128,10 +2128,6 @@ function setSec(title, body, err) {
     ...(Array.isArray(body) ? body : [body]).filter(Boolean));
 }
 
-const wallSection = () => homeApp && homeApp.wall
-  ? setSec(["배경 화면과 위젯", h("button", { class: "btn small secondary", type: "button", id: "setWall", text: "설정 열기", onclick: () => homeApp.wall() })], [])
-  : null;
-
 function renderSet() {
   const p = $("setPanel"), scrim = $("setScrim");
   p.hidden = !setOpen;
@@ -2143,7 +2139,7 @@ function renderSet() {
   const cur = SET_TABS.find(t => t.key === setTab);
   const old = p.querySelector(".set-main"), keepTop = old && old.dataset.tab === setTab ? old.scrollTop : 0;
   /* 2단(선생님 지시 2026-11-14: 늘어지지 않게). [왼쪽, 오른쪽, 아래 전체 폭]. 좁으면 왼쪽, 오른쪽, 아래 차례로 한 줄. */
-  const [left, right, full] = setTab === "screen" ? [[gridSection()], [wallSection(), linksSection()], []]
+  const [left, right, full] = setTab === "screen" ? [[gridSection()], [linksSection()], []]
     : setTab === "lesson" ? [[yearSection("lesson"), rosterSec("lesson")], [neisSection("lesson"), lessonResetSec()], [baseSection(), ttSection()]]
     : setTab === "home" ? [[yearSection("home")], [rosterSec("home")], []]
     : setTab === "work" ? [[neisSection("work"), calPasteSec()], [gcalSection(), planImportSec()], []]

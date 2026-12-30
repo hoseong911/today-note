@@ -27,23 +27,12 @@ final class Store {
     }
     static void doc(Context c, String name, JSONObject v) { sp(c).edit().putString("doc_" + name, v.toString()).apply(); }
 
-    /** 화면에 보이는 자료를 한 줄로. 새로 받은 것이 전과 같은지 견준다 */
-    static String all(Context c) {
-        StringBuilder s = new StringBuilder();
-        for (String k : new String[]{"doc_settings", "doc_year", "doc_cal", "doc_todos", "doc_ddays", "doc_memo", "doc_grid", "doc_meal", "wx"}) s.append(sp(c).getString(k, "")).append('|');
-        return s.append(sp(c).getBoolean("fail", false)).append(signedIn(c)).toString();
-    }
-
     static Set<String> justDone(Context c) { return new HashSet<>(sp(c).getStringSet("just", new HashSet<>())); }
     static void justDone(Context c, Set<String> v) { sp(c).edit().putStringSet("just", v).apply(); }
 
     /** 글자 크기 배율. 앱의 「글자 크기」에서 고른다 */
     static float scale(Context c) { return sp(c).getFloat("scale", 1f); }
     static void scale(Context c, float v) { sp(c).edit().putFloat("scale", v).commit(); }
-
-    /** 배경 화면 아래에 앱 줄 자리로 비워 둘 높이(Wall.DOCK 의 번호) */
-    static int dock(Context c) { return sp(c).getInt("dock", 1); }
-    static void dock(Context c, int v) { sp(c).edit().putInt("dock", v).commit(); }
 
     static boolean signedIn(Context c) { return sp(c).contains("rt"); }
     static void signOut(Context c) { sp(c).edit().clear().commit(); Api.forget(); }

@@ -3,7 +3,7 @@
     android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@drawable/card" android:padding="12dp">
     <TextClock android:id="@+id/time" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="3" android:gravity="center" android:format12Hour="HH:mm" android:format24Hour="HH:mm"
         android:textColor="@color/ink" android:textStyle="bold" android:includeFontPadding="false" android:maxLines="1" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="16sp" android:autoSizeMaxTextSize="160sp" android:autoSizeStepGranularity="1sp" />
-    <TextClock android:id="@+id/date" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center" android:format12Hour="yyyy년 M월 d일 (E)" android:format24Hour="yyyy년 M월 d일 (E)"
+    <TextClock android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center" android:format12Hour="yyyy년 M월 d일 (E)" android:format24Hour="yyyy년 M월 d일 (E)"
         android:textColor="@color/ink" android:includeFontPadding="false" android:maxLines="1" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="8sp" android:autoSizeMaxTextSize="44sp" android:autoSizeStepGranularity="1sp" />
     <TextView android:id="@+id/wx" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center"
         android:textColor="@color/sub" android:includeFontPadding="false" android:maxLines="1" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="8sp" android:autoSizeMaxTextSize="40sp" android:autoSizeStepGranularity="1sp" />

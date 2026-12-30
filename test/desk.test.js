@@ -2167,7 +2167,7 @@ function checkDailyWeek() {
   assert(A.$("homebar").hidden, "브라우저에서는 홈 단추가 없다");
   {
     const did = []; let cal = false;
-    const H = device({}, { apps: () => did.push("apps"), swap: () => did.push("swap"), swapName: () => "One UI 홈", ready: () => did.push("ready"), login: () => did.push("login"), logout: () => did.push("logout"), wall: () => did.push("wall"),
+    const H = device({}, { apps: () => did.push("apps"), swap: () => did.push("swap"), swapName: () => "One UI 홈", ready: () => did.push("ready"), login: () => did.push("login"), logout: () => did.push("logout"),
       calOk: () => cal, askCal: () => did.push("askCal"),
       events: (from, to, pick, planCal) => { did.push([from, to, JSON.parse(pick), planCal]); return JSON.stringify([{ at: from, allDay: true, time: "", title: "기기 일정" }]); } });
     assert(did.includes("ready") && !H.$("homebar").hidden && H.$("toPreview").hidden, "앱 안에서는 왼쪽 아래 단추가 뜬다");
@@ -2186,8 +2186,6 @@ function checkDailyWeek() {
     assert(H.w.gyomuBack() === true && !H.$("deck").hidden, "뒤로 단추는 대시보드로");
     assert(H.w.gyomuBack() === false, "대시보드에서는 할 일이 없다");
     H.$("toolSet").click(); assert(H.w.gyomuBack() === true && H.$("setPanel").hidden, "뒤로 단추가 설정을 닫는다");
-    H.$("toolSet").click(); [...H.d.querySelectorAll(".set-tabs button")].find(b => b.textContent === "화면").click(); H.$("setWall").click();
-    assert(did.includes("wall"), "설정에서 배경 화면 깔기를 연다"); H.w.gyomuBack();
     H.go("업무"); H.w.dispatchEvent(new H.w.Event("gyomu-first")); assert(!H.$("deck").hidden, "홈 단추를 누르면 대시보드로");
     H.$("signOut").click(); await until(() => did.includes("logout"), "나가면 위젯도 나간다");
     const N = device({}, { ready: () => {}, login: () => {}, logout: () => {}, calOk: () => false, askCal: () => {}, events: () => "[]" });

@@ -229,7 +229,6 @@ public final class Desk extends Activity {
             if (rt != null && !rt.isEmpty()) Act.LINE.execute(() -> { try { Api.login(c, rt); if (Draw.any(c)) SyncJob.sync(c, false); } catch (Exception e) { /* 위젯만 로그인 안내로 남는다 */ } });
         }
         @JavascriptInterface public void logout() { Context c = getApplicationContext(); Act.LINE.execute(() -> { Store.signOut(c); Draw.all(c); }); }
-        @JavascriptInterface public void wall() { ui.post(() -> startActivity(new Intent(Desk.this, Main.class))); }
         @JavascriptInterface public boolean calOk() { return Cal.allowed(Desk.this); }
         @JavascriptInterface public void askCal() { ui.post(() -> requestPermissions(new String[]{Manifest.permission.READ_CALENDAR}, 2)); }
         /** 기기에 든 구글 캘린더 일정. 모양은 gcal.js 의 listEvents 와 같다 */

@@ -138,26 +138,6 @@ public class WidgetTest {
             if (mode == 2) assertEquals("눌러서 로그인해 주세요.", ((TextView) v.findViewById(R.id.none)).getText().toString());
         }
     }
-    /** 굴릴 수 없는 배경 화면: 줄이 잘리지 않고, 누른 자리의 할 일과 바로가기를 찾는다 */
-    @Test public void 배경_화면으로_그린다() throws Exception {
-        for (int[] wh : new int[][]{{1280, 650}, {800, 1130}}) {
-            View f = Draw.still(c, wh[0], wh[1]);
-            Bitmap b = Bitmap.createBitmap(wh[0], wh[1], Bitmap.Config.ARGB_8888); b.eraseColor(c.getColor(R.color.bg));
-            f.draw(new Canvas(b));
-            new File("build/shots").mkdirs();
-            try (FileOutputStream o = new FileOutputStream("build/shots/wall_" + wh[0] + "x" + wh[1] + ".png")) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
-            Set<String> hit = new HashSet<>();
-            for (int y = 0; y < wh[1]; y += 4) for (int x = 0; x < wh[0]; x += 4) { View v = Wall.find(f, x, y); if (v != null) hit.add(v.getId() == R.id.again ? "again" : ((Model.Row) v.getTag()).id + ((Model.Row) v.getTag()).url); }
-            assertTrue(hit.toString(), hit.contains("again") && hit.contains("a") && hit.contains("c") && hit.contains("https://ice.eduptl.kr"));
-            assertFalse("할 일 글이나 빈 곳은 앱을 연다", hit.contains(""));
-        }
-        StringBuilder many = new StringBuilder(); for (int i = 0; i < 60; i++) many.append(i).append("째 줄\n");
-        Store.doc(c, "memo", new JSONObject().put("text", many.toString()));
-        Store.doc(c, "grid", new JSONObject("{grid:{cols:2,rows:2},layout:{memo:{x:1,y:1,w:2,h:2}}}"));
-        ViewGroup box = (ViewGroup) ((ViewGroup) Draw.still(c, 600, 400).findViewById(R.id.box)).getChildAt(0);
-        int seen = 0; for (int i = 0; i < box.getChildCount(); i++) if (box.getChildAt(i).getVisibility() == View.VISIBLE) { seen++; assertTrue(box.getChildAt(i).getBottom() <= box.getHeight()); }
-        assertTrue("" + seen, seen > 3 && seen < 30);
-    }
     @Test public void 위젯_설정에서_글자_크기를_고른다() throws Exception {
         Main a = org.robolectric.Robolectric.buildActivity(Main.class).setup().get();
         java.util.ArrayList<View> v = new java.util.ArrayList<>();
