@@ -39,6 +39,17 @@ public final class SyncJob extends JobService {
         if (android.os.Build.VERSION.SDK_INT < 31 || m.canScheduleExactAlarms()) m.setExact(AlarmManager.RTC, at, alarm(c)); else m.set(AlarmManager.RTC, at, alarm(c));
     }
 
+    /** 배경 화면이 보이는 동안 1분마다. 바뀐 것이 있을 때만 다시 그려 위젯 목록이 맨 위로 굴러 올라가지 않게 한다 */
+    static void look(Context c) {
+        if (!Store.signedIn(c)) return;
+        String was = Store.all(c);
+        try { Api.docs(c); Store.sp(c).edit().putBoolean("fail", false).apply(); }
+        catch (Api.Denied e) { Store.signOut(c); }
+        catch (Exception e) { return; }   // 끊겼으면 받아 둔 것을 그대로 둔다
+        try { Api.meal(c); } catch (Exception e) { /* 다음에 다시 받는다 */ }
+        if (System.currentTimeMillis() - Store.sp(c).getLong("wxAt", 0) > 25 * 60000L) try { Api.weather(c); } catch (Exception e) { /* 옛 날씨를 둔다 */ }
+        if (!was.equals(Store.all(c))) { Draw.all(c); tick(c); }
+    }
     /** 날씨나 급식을 못 받아도 수첩 자료를 받았으면 받은 것으로 본다. */
     static boolean sync(Context c, boolean force) {
         boolean ok = true;
@@ -54,6 +65,7 @@ public final class SyncJob extends JobService {
         return ok;
     }
     @Override public boolean onStartJob(JobParameters p) {
+        if (!Draw.any(this)) { stop(this); return false; }
         Act.LINE.execute(() -> { boolean ok = false; try { ok = sync(getApplicationContext(), false); } finally { jobFinished(p, !ok && Store.signedIn(this) && p.getJobId() == 2); } });
         return true;
     }

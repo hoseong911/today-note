@@ -17,7 +17,11 @@ import android.text.style.StrikethroughSpan;
 import android.text.style.StyleSpan;
 import android.util.TypedValue;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.RemoteViews;
+import android.widget.TextView;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -27,6 +31,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 /** 대시보드 위젯을 그린다. kind 는 grid.js 의 위젯 이름과 같다. */
 final class Draw {
@@ -39,7 +44,7 @@ final class Draw {
         Paint p = new Paint(); p.setTextSize(100);
         float wide = 100;
         for (String t : texts) wide = Math.max(wide, p.measureText(t));
-        return Math.max(8, Math.min(Math.min(26 * scale, h * .66f), (w - 5) * 100 / wide));
+        return Math.max(8, Math.min(Math.min(26 * scale, h * .66f), (w - 5) * 95 / wide));
     }
     private static void size(RemoteViews v, int id, float dp) { v.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_DIP, dp); }
 
@@ -57,8 +62,8 @@ final class Draw {
         todos(c);
     }
     /** 할 일 줄만 새로. 전체를 다시 그리면 다른 목록이 맨 위로 굴러 올라간다 */
-    static void todos(Context c) { for (int l : TODO) AppWidgetManager.getInstance(c).notifyAppWidgetViewDataChanged(ids(c), l); }
-    static boolean any(Context c) { return ids(c).length > 0; }
+    static void todos(Context c) { for (int l : TODO) AppWidgetManager.getInstance(c).notifyAppWidgetViewDataChanged(ids(c), l); Wall.redraw(); }
+    static boolean any(Context c) { return ids(c).length > 0 || Wall.on(c); }
     /** 낮은 칸에서는 묶음 이름을 빼고 내용부터 보인다. 구글 캘린더는 날짜라 남긴다 */
     static List<Model.Row> rows(Context c, String kind, int h) {
         List<Model.Row> r = new ArrayList<>(rows(c, kind));
@@ -83,6 +88,13 @@ final class Draw {
 
     /** 대시보드 1장을 통째로. 칸의 자리와 크기는 수첩의 배치를 따른다 */
     static RemoteViews board(Context c, int w, int h) {
+        List<Object[]> lists = new ArrayList<>();
+        RemoteViews v = tiles(c, w, h, lists);
+        // 안쪽 조각에서 이으면 안드로이드 12 에서 목록이 비므로, 다 넣은 뒤 바깥에서 잇는다
+        for (Object[] l : lists) fill(c, v, (int) l[0], (String) l[1], (int) l[2], (int) l[3]);
+        return v;
+    }
+    private static RemoteViews tiles(Context c, int w, int h, List<Object[]> lists) {
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.w_board);
         v.removeAllViews(R.id.board);
         v.setOnClickPendingIntent(R.id.board, open(c, HOME));
@@ -90,16 +102,53 @@ final class Draw {
         String again = "";   // 새로 받기 단추는 한 칸에만 둔다
         for (String k : new String[]{"gcal", "todos", "ddays", "tt", "periods", "plan", "now", "memo", "meal", "links"}) for (Model.Tile t : all) if (again.isEmpty() && t.kind.equals(k) && head((int) t.w, (int) t.h)) again = k;
         float d = c.getResources().getDisplayMetrics().density;
-        List<Object[]> lists = new ArrayList<>();
         for (Model.Tile t : all) {
             RemoteViews s = new RemoteViews(c.getPackageName(), R.layout.w_slot);
             s.setViewPadding(R.id.slot, Math.round(t.x * d), Math.round(t.y * d), Math.round((w - t.x - t.w) * d), Math.round((h - t.y - t.h) * d));
             s.addView(R.id.slot, tile(c, t.kind, (int) t.w, (int) t.h, t.kind.equals(again), lists));
             v.addView(R.id.board, s);
         }
-        // 안쪽 조각에서 이으면 안드로이드 12 에서 목록이 비므로, 다 넣은 뒤 바깥에서 잇는다
-        for (Object[] l : lists) fill(c, v, (int) l[0], (String) l[1], (int) l[2], (int) l[3]);
         return v;
+    }
+    /** 배경 화면에 그릴 한 장(px). 굴릴 수 없으므로 목록은 다 들어가는 줄까지만 보인다 */
+    static View still(Context c, int w, int h) {
+        float d = c.getResources().getDisplayMetrics().density;
+        List<Object[]> lists = new ArrayList<>();
+        FrameLayout f = new FrameLayout(c);
+        View v = tiles(c, Math.round(w / d), Math.round(h / d), lists).apply(c, f);
+        v.setBackground(null);
+        f.addView(v, new FrameLayout.LayoutParams(-1, -1));
+        LocalDateTime t = LocalDateTime.now();
+        // 화면에 붙지 않은 시계는 스스로 가지 않는다
+        TextView time = f.findViewById(R.id.time), date = f.findViewById(R.id.date);
+        if (time != null) { time.setText(String.format(Locale.KOREA, "%02d:%02d", t.getHour(), t.getMinute())); date.setText(t.getYear() + "년 " + t.getMonthValue() + "월 " + t.getDayOfMonth() + "일 (" + Model.wd(t.toLocalDate()) + ")"); }
+        List<LinearLayout> made = new ArrayList<>();
+        for (Object[] l : lists) {
+            String kind = (String) l[1];
+            int lw = Math.round((int) l[2] * d), cols = kind.equals("links") ? Math.max(1, ((int) l[2] + 6) / 102) : 1, gap = kind.equals("links") ? Math.round(6 * d) : 0;
+            View old = f.findViewById((int) l[0]);
+            ViewGroup p = (ViewGroup) old.getParent(); int at = p.indexOfChild(old);
+            LinearLayout box = new LinearLayout(c), line = null; box.setOrientation(LinearLayout.VERTICAL);
+            int i = 0;
+            for (Model.Row r : rows(c, kind, (int) l[3])) {
+                View x = row(c, kind, r, (int) l[2]).apply(c, box);
+                View hit = r.id.isEmpty() ? r.url.isEmpty() ? null : x : x.findViewById(R.id.check);
+                if (hit != null) hit.setTag(r);
+                int one = (lw - gap * (cols - 1)) / cols;
+                x.measure(View.MeasureSpec.makeMeasureSpec(one, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
+                if (i % cols == 0) { line = new LinearLayout(c); LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(-1, x.getMeasuredHeight()); q.topMargin = i > 0 ? gap : 0; box.addView(line, q); }
+                LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(one, -1); q.leftMargin = i % cols > 0 ? gap : 0; line.addView(x, q);
+                i++;
+            }
+            p.removeView(old); p.addView(box, at, old.getLayoutParams()); made.add(box);
+        }
+        fit(f, w, h);
+        for (LinearLayout b : made) for (int i = 0; i < b.getChildCount(); i++) if (b.getChildAt(i).getBottom() > b.getHeight()) b.getChildAt(i).setVisibility(View.INVISIBLE);
+        return f;
+    }
+    /** 글자 크기가 스스로 맞는 칸은 자리를 잡은 뒤 한 번 더 재야 맞는다 */
+    static void fit(View f, int w, int h) {
+        for (int i = 0; i < 2; i++) { f.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)); f.layout(0, 0, w, h); }
     }
     /** 작으면 제목 줄을 접어 내용에 자리를 준다 */
     private static boolean head(int w, int h) { return h >= 110 && w >= 140; }
