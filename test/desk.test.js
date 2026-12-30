@@ -2064,6 +2064,7 @@ function checkDailyWeek() {
     let found = false;
     for (let k = 0; k < Math.max(1, subjBtn.length) && !found; k++) {
       const b = A.d.querySelectorAll("#nbSubj button")[k]; if (b) b.click();
+      await until(() => !A.$("classBody").textContent.includes("여는 중"), "진도 기록 열기");   // 해가 바뀌는 날은 새로 받는다
       const p = [...A.d.querySelectorAll("#classPick .cpick")].find(x => x.textContent.startsWith(cls)); if (p) p.click();
       for (const r of [...A.d.querySelectorAll("#pcList .pc-row")].map(x => x.dataset.id)) {
         A.d.querySelector('#pcList .pc-row[data-id="' + r + '"]').click();
@@ -2093,7 +2094,10 @@ function checkDailyWeek() {
     assert(!dayBox("jmGrid", todayKey()), "앞 달로 넘어간다");
     A.$("jmThis").click();
     dayBox("jmGrid", todayKey()).click();
-    await until(() => A.$("journal") && A.$("journal").dataset.day === todayKey(), "날을 누르면 그날 일지가 열린다");
+    await until(() => A.$("jmSide").dataset.day === todayKey() && A.$("jmSide").textContent.includes("그냥 메모"), "날을 누르면 달력 옆에 그날이 펼쳐진다");
+    assert.strictEqual(dayBox("jmGrid", todayKey()).getAttribute("aria-pressed"), "true", "고른 날");
+    A.$("jmOpen").click();
+    await until(() => A.$("journal") && A.$("journal").dataset.day === todayKey(), "「일지 열기」로 그날 일지가 열린다");
     /* 메모를 다시 받아도(다른 기기처럼 저장소에서) 풀어서 보여 준다 */
     A.d.querySelector('#classBody [aria-label="다음 날"]').click();
     A.sub("week");

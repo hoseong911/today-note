@@ -1804,7 +1804,7 @@ function tick() {
     ensureAtt(k); renderDdays(); renderClass(); loadMeal(); autoWeek();
   }
   if (dataKey && !keepOn && Date.now() - lastActive > state.idleMin * 60000) lockNow();
-  renderNow(now);
+  renderNow(now); markNowPeriod(now);
   const mm = now.getHours() * 60 + now.getMinutes();
   if (mm !== lastMinute) { lastMinute = mm; renderPeriods(now); renderTT(); loadWx(); loadMeal(); }
 }
@@ -2885,10 +2885,12 @@ function renderNb() {
   renderWeekPlan();          // 계획이 바뀌거나 잠기고 열릴 때 대시보드 주간 계획 위젯도 같이
   const nb = nbOf(curPage);
   $("nb").hidden = !nb;
+  $("nb").dataset.nb = nb ? nb.key : "";
   // 「잠그지 않기」 기기는 대시보드에서도 저절로 연다. 교무수첩 장에 들어가야만 열면 주간 계획 위젯에 내 계획이 안 보인다
-  if (!nb) { if (keyStateNow() === "locked") tryKeep(); homeTodos(); return; }
+  if (!nb) { document.body.classList.remove("jr-on"); if (keyStateNow() === "locked") tryKeep(); homeTodos(); return; }
   const ks = keyStateNow(), open = ks === "open";
   lastKs = ks;
+  document.body.classList.toggle("jr-on", open && nb.key === "day");   // 일지 색(desk.css body.jr-on)
   const tab = nbTab[nb.key], usesCls = nb.key === "lesson" || nb.key === "home";
   if (open && nb.key === "lesson" && docs.lessons && docs.lessons.ready) {
     if (!subjAuto) { subjAuto = true; autoPickLesson(true); }          // 처음 열 때 지금(또는 다음) 수업 과목
@@ -2940,7 +2942,7 @@ function renderNb() {
     if (tab === "day" && cfg().homeroom) ensureAtt(jourDate(), cfg().homeroom);
     if ([docs.works, docs.lessons, docs.notices, docs.consults, docs.roster, docs.kids].some(d => d.broken)) { wrap(note("일부 기록을 풀지 못했습니다. 페이지를 새로고침한 뒤 다시 열어 주세요. 기록은 그대로 있습니다.")); return; }
     if ([docs.works, docs.lessons, docs.notices, docs.consults, docs.roster, docs.kids].some(d => !d.ready)) { wrap(note("기록을 여는 중입니다.")); return; }
-    keepTyping(() => wrap(tab === "week" ? jourWeekView() : tab === "month" ? jourMonthView() : journalView())); return;
+    keepTyping(() => { wrap(tab === "week" ? jourWeekView() : tab === "month" ? jourMonthView() : journalView()); markNowPeriod(); }); return;
   }
   if (nb.key === "work") {
     if (tab === "todo") { wrap([]); if (TODO_CARD) body.append(TODO_CARD); return; }
@@ -5108,11 +5110,29 @@ function jourLessonRow(s) {
       x.body = ta.value; saveEnc(D);
     } });
   ta.value = s.body || "";
-  return h("li", { class: "jr-les", "data-period": String(s.period) },
-    h("span", { class: "jr-p", text: String(s.period) }),
-    h("span", { class: "jr-c" }, h("b", { text: s.cls }), many && s.subj ? h("span", { class: "tag", text: s.subj }) : null),
-    h("div", { class: "jr-w" }, unit ? h("span", { class: "jr-unit", text: unit }) : null, ta));
+  return h("li", { class: "jr-les", "data-period": String(s.period), onclick: (e) => { if (e.target !== ta) ta.focus(); } },   // 칸 테두리가 없으니 줄 어디를 눌러도 적힌다
+    h("span", { class: "jr-p", text: String(s.period) }), h("span", { class: "jr-at", text: bellAt(s.period) }),
+    h("div", { class: "jr-w" }, h("div", { class: "jr-c" }, h("b", { text: s.cls }), many && s.subj ? h("span", { class: "tag", text: s.subj }) : null,
+      unit ? h("span", { class: "jr-unit", text: unit }) : null), ta));
 }
+const bellAt = (p) => (state.bells[p - 1] || {}).s || "";
+/* 1~7교시를 다 세운다. 내 수업이 없는 교시는 시간표에 적힌 것(창체 등)이나 「공강」. 수업이 하나도 없는 날은 빈 목록 */
+function jourPeriods(d) {
+  const les = jourLessons(d);
+  if (!les.length) return [];
+  const di = dayIdx(parseDate(d)), row = di >= 0 && rowMonday(d) === rowMonday(todayKey()) && !state.ttExample ? state.tt[di] : [];
+  return Array.from({ length: 7 }, (_, i) => {
+    const mine = les.filter(x => x.period === i + 1);
+    return mine.length ? mine.map(jourLessonRow) : h("li", { class: "jr-free", "data-period": String(i + 1) },
+      h("span", { class: "jr-p", text: String(i + 1) }), h("span", { class: "jr-at", text: bellAt(i + 1) }), h("span", { text: String(row[i] || "").trim() || "공강" }));
+  }).flat();
+}
+function markNowPeriod(now = new Date()) {
+  const box = $("journal"); if (!box) return;
+  const p = box.dataset.day === todayKey(now) ? String(nowPeriod(now)) : "0";
+  for (const li of box.querySelectorAll("#jrLessons [data-period]")) li.classList.toggle("on-now", li.dataset.period === p);
+}
+
 
 const JOUR_TO = { todo: "할 일", ann: "전달사항", log: "누가 기록", consult: "상담 민원", att: "출결" };
 /* 보낸 줄이 가리키는 기록. { text, set(글) } 이고 그 메뉴에서 지워졌으면 null. 출결은 글이 아니라 있는지만 본다. */
@@ -5224,27 +5244,33 @@ function jourMemo(d) {
       saveEnc(D); renderNb();
       const again = $(id); if (again) again.focus();
     } }, inp),
+    h("div", { class: "jr-rule", "aria-hidden": "true", onclick: () => inp.focus() }),
   ].filter(Boolean);
 }
 const nowWx = () => wx && !wx.err ? wxKind(wx.code).t : "";
+/* 일지 머리: 큰 숫자 | 요일과 달 | 넘기기. 탭 셋은 .nb-head 가 같은 줄 오른쪽에 선다(desk.css) */
+const jrHead = (big, top, sub, ...kids) => h("header", { class: "jr-hd" }, big ? h("strong", { class: "jr-big", text: big }) : null,
+  h("div", { class: "jr-when" }, h("h3", { text: top }), h("span", { class: "jr-sub" }, sub)), ...kids);
 function journalView() {
   const d = jourDate(), today = todayKey(), dt = parseDate(d), label = `${dt.getMonth() + 1}월 ${dt.getDate()}일`;
-  const les = jourLessons(d), ev = dayEvs(d);
+  const rows = jourPeriods(d), ev = dayEvs(d), mon = mondayIso(dt);
   const sky = (docs.day.ready && docs.day.value.wx) || (d === today ? nowWx() : "");
   const go = h("input", { type: "date", id: "jrDate", value: d, "aria-label": "날짜 고르기", onchange: (e) => { if (e.target.value) jourGo(e.target.value); } });
+  const strip = h("div", { class: "jr-strip" }, ...[0, 1, 2, 3, 4, 5, 6].map(i => { const x = addDaysIso(mon, i), w = WD[parseDate(x).getDay()];
+    return h("button", { type: "button", class: (x === today ? "today" : "") + (i > 4 || offName(x) ? " rest" : ""), "data-go": x, "aria-pressed": String(x === d), "aria-label": `${mdKo(x)} ${w}요일`, onclick: () => jourGo(x) },
+      h("i", { text: w }), h("b", { text: String(+x.slice(8)) })); }));
   return [
-    hd("h3", `${label} ${WD[dt.getDay()]}요일`, [
-      h("div", { class: "att-nav" }, navBtn("앞 날", CHEV_L, () => jourGo(addDaysIso(d, -1))), go, navBtn("다음 날", CHEV_R, () => jourGo(addDaysIso(d, 1)))),
-      d === today ? null : h("button", { class: "text-btn", type: "button", id: "jrToday", text: "오늘", onclick: () => jourGo(today) }),
-      sky ? h("span", { class: "hd-note", id: "jrWx", text: sky }) : null], "", "jr-hd"),
+    jrHead(String(dt.getDate()), WD[dt.getDay()] + "요일", `${dt.getFullYear()}년 ${dt.getMonth() + 1}월${sky ? ", " + sky : ""}`,
+      h("div", { class: "jr-nav" }, navBtn("앞 날", CHEV_L, () => jourGo(addDaysIso(d, -1))), strip, navBtn("다음 날", CHEV_R, () => jourGo(addDaysIso(d, 1))), go,
+        d === today ? null : h("button", { class: "text-btn", type: "button", id: "jrToday", text: "오늘", onclick: () => jourGo(today) }))),
     h("div", { class: "jr", id: "journal", "data-day": d },
-      h("div", { class: "jr-left" },
-        h("section", { class: "jr-sec", id: "jrPlan" }, hd("h4", "주요 일정"),
+      h("section", { class: "jr-sec", id: "jrLessons" }, hd("h4", "수업"),
+        rows.length ? h("ul", { class: "jr-lesl" }, ...rows) : noneLine("수업이 없습니다.")),
+      h("div", { class: "jr-right" },
+        h("section", { class: "jr-sec", id: "jrPlan" }, hd("h4", "일정과 할 일"),
           ev.length ? h("ul", { class: "wk-evs" }, ...ev) : null,
           dayPlanList(d, label, "day"), planInput(d, "day", label)),
-        h("section", { class: "jr-sec", id: "jrLessons" }, hd("h4", "수업 기록"),
-          les.length ? h("ul", { class: "jr-lesl" }, ...les.map(jourLessonRow)) : noneLine("수업이 없습니다."))),
-      h("section", { class: "jr-sec jr-memo", id: "jrMemo" }, hd("h4", "메모"), ...jourMemo(d))),
+        h("section", { class: "jr-sec jr-memo", id: "jrMemo" }, hd("h4", "메모"), ...jourMemo(d)))),
   ];
 }
 
@@ -5272,24 +5298,38 @@ async function loadDays(days) {
 }
 const jourOpenDay = (d) => { nbTab.day = "day"; jourGo(d); };
 const mdKo = (iso) => `${+iso.slice(5, 7)}월 ${+iso.slice(8)}일`;
+/* 주간은 시간표처럼 교시 줄을 맞춘다: 하루 칸(.wk-day)의 자식 열 개(날짜, 일정, 1~7교시, 메모)가 subgrid 로 같은 줄에 선다. 자식 수를 바꾸면 desk.css .jw 도 같이. */
 function jourWeekView() {
-  const d0 = jourDate(), mon = mondayIso(parseDate(d0)), days = [0, 1, 2, 3, 4, 5, 6].map(i => addDaysIso(mon, i));
+  const d0 = jourDate(), today = todayKey(), mon = mondayIso(parseDate(d0)), days = [0, 1, 2, 3, 4, 5, 6].map(i => addDaysIso(mon, i));
   loadDays(days);
-  const panelOf = (d) => {
-    const wd = WD[parseDate(d).getDay()], les = jourLessons(d), memo = linesOf(d);
-    return dayPanel(d, wd + "요일", {
-      head: [h("button", { class: "jw-go", type: "button", title: "이 날 일지 열기", onclick: () => jourOpenDay(d) }, h("span", { class: "wd", text: wd }), h("span", { class: "md", text: mdKo(d) }))],
-      more: [
-        les.length ? h("ul", { class: "jw-les" }, ...les.map(s => h("li", null, h("span", { class: "jr-p", text: String(s.period) }), h("b", { text: s.cls }), h("span", { class: "jw-tx", text: s.body || unitOf(s) })))) : null,
-        memo.length ? h("ul", { class: "jw-memo" }, ...memo.map(t => h("li", { text: t }))) : null],
-    });
+  const cell = (d, p, les) => h("div", { class: "jw-p" + (les.length ? "" : " no") }, ...les.map(s => h("button", { class: "jw-les", type: "button", "aria-label": `${mdKo(d)} ${p}교시 ${s.cls}, 누르면 그날 일지가 열립니다`, onclick: () => jourOpenDay(d) },
+    h("span", { class: "jw-n", text: p + "교시" }), h("b", { text: s.cls }), h("span", { class: "jw-tx", text: unitOf(s) }), s.body ? h("span", { class: "jw-bd", text: s.body }) : null)));
+  const panelOf = (d, i) => {
+    const wd = WD[parseDate(d).getDay()], les = jourLessons(d), memo = linesOf(d), ev = dayEvs(d), edit = isEditing(d, "wk");
+    return h("section", { class: "wk-day" + (d === today ? " today" : "") + (offName(d) ? " wk-offday" : "") + (i > 4 ? " rest" : "") + (edit ? " editing" : ""), "data-day": d,
+      "aria-label": wd + "요일 칸, 누르면 적습니다", onclick: tapOpen(d, "wk") },
+      h("h4", { class: "jw-hd" }, h("button", { class: "jw-go", type: "button", title: "이 날 일지 열기", onclick: () => jourOpenDay(d) }, h("i", { text: wd }), h("b", { text: String(+d.slice(8)) }))),
+      h("div", { class: "jw-ev" }, edit ? planInput(d, "wk", wd + "요일") : null, ev.length ? h("ul", { class: "wk-evs" }, ...ev) : null, dayPlanList(d, wd + "요일", "wk")),
+      ...(i > 4 && !les.length ? [] : [1, 2, 3, 4, 5, 6, 7].map(p => cell(d, p, les.filter(s => s.period === p)))),
+      h("ul", { class: "jw-memo" }, ...memo.map(t => h("li", { text: t }))));
   };
   return [
-    hd("h3", `${mdKo(days[0])} ~ ${mdKo(days[6])}`, [
-      h("div", { class: "att-nav" }, navBtn("앞 주", CHEV_L, () => jourGo(addDaysIso(d0, -7))), navBtn("다음 주", CHEV_R, () => jourGo(addDaysIso(d0, 7)))),
-      days.includes(todayKey()) ? null : h("button", { class: "text-btn", type: "button", id: "jwThis", text: "이번 주", onclick: () => jourGo(todayKey()) })], "", "jr-hd"),
-    h("div", { class: "wk-grid jw", id: "jwGrid" }, ...days.map(panelOf)),
+    jrHead("", `${mdKo(days[0])} ~ ${mdKo(days[6])}`, `${d0.slice(0, 4)}년`,
+      h("div", { class: "jr-nav" }, navBtn("앞 주", CHEV_L, () => jourGo(addDaysIso(d0, -7))), navBtn("다음 주", CHEV_R, () => jourGo(addDaysIso(d0, 7))),
+        days.includes(today) ? null : h("button", { class: "text-btn", type: "button", id: "jwThis", text: "이번 주", onclick: () => jourGo(today) }))),
+    h("div", { class: "jw", id: "jwGrid" },
+      h("div", { class: "jw-rail", "aria-hidden": "true" }, ...["", "일정", "1", "2", "3", "4", "5", "6", "7", "메모"].map(t => h("span", { text: t }))),
+      ...days.map(panelOf)),
   ];
+}
+/* 달력에서 고른 날(jourDay)이 오른쪽에 펼쳐진다 */
+function jourSide(d) {
+  const label = mdKo(d), ev = dayEvs(d), les = jourLessons(d), memo = linesOf(d);
+  return h("aside", { class: "jm-side", id: "jmSide", "data-day": d },
+    hd("h4", `${label} ${WD[parseDate(d).getDay()]}요일`, [h("button", { class: "text-btn", type: "button", id: "jmOpen", text: "일지 열기", onclick: () => jourOpenDay(d) })]),
+    h("section", { class: "jr-sec" }, ev.length ? h("ul", { class: "wk-evs" }, ...ev) : null, dayPlanList(d, label, "day"), planInput(d, "day", label)),
+    les.length ? h("section", { class: "jr-sec" }, hd("h4", "수업"), h("ul", { class: "jm-les" }, ...les.map(s => h("li", null, h("i", { text: String(s.period) }), h("b", { text: s.cls }), h("span", { text: s.body || unitOf(s) }))))) : null,
+    memo.length ? h("section", { class: "jr-sec" }, hd("h4", "메모"), h("ul", { class: "jm-memo" }, ...memo.map(t => h("li", { text: t })))) : null);
 }
 function jourMonthView() {
   const d0 = jourDate(), today = todayKey(), ym = d0.slice(0, 7), [y, m] = ym.split("-").map(Number);
@@ -5299,18 +5339,21 @@ function jourMonthView() {
   const shift = (n) => { const d = isoOf(new Date(y, m - 1 + n, 1)); jourGo(d.slice(0, 7) === today.slice(0, 7) ? today : d); };
   const cells = days.map((d, i) => {
     const wd = (lead + i) % 7, marks = [...dayMarks(d), ...linesOf(d).map(t => ({ c: "memo", t }))];
-    return h("button", { class: "mo-cell" + (d === today ? " today" : "") + (wd === 0 ? " sun" : wd === 6 ? " sat" : "") + (offName(d) ? " offday" : "") + (marks.length ? " has" : ""),
-      type: "button", "data-day": d, "aria-label": `${m}월 ${i + 1}일 ${marks.length}건, 누르면 그날 일지가 열립니다`, onclick: () => jourOpenDay(d) },
+    return h("button", { class: "mo-cell" + (d === today ? " today" : "") + (d === d0 ? " pick" : "") + (wd === 0 ? " sun" : wd === 6 ? " sat" : "") + (offName(d) ? " offday" : "") + (marks.length ? " has" : ""),
+      type: "button", "data-day": d, "aria-pressed": String(d === d0), "aria-label": `${m}월 ${i + 1}일 ${marks.length}건`, onclick: () => jourGo(d) },
       h("span", { class: "mo-num", text: String(i + 1) }),
       ...marks.slice(0, 3).map(x => h("span", { class: "mo-ev " + x.c, text: x.t, title: x.t })),
       marks.length > 3 ? h("span", { class: "mo-more", text: `외 ${marks.length - 3}` }) : null);
   });
+  const blanks = (n) => Array.from({ length: n }, () => h("div", { class: "mo-cell blank" }));
   return [
-    hd("h3", `${y}년 ${m}월`, [
-      h("div", { class: "att-nav" }, navBtn("앞 달", CHEV_L, () => shift(-1)), navBtn("다음 달", CHEV_R, () => shift(1))),
-      ym === today.slice(0, 7) ? null : h("button", { class: "text-btn", type: "button", id: "jmThis", text: "이번 달", onclick: () => jourGo(today) })], "", "jr-hd"),
-    h("div", { class: "mo-grid jm", id: "jmGrid" }, ...WD7.map((w, i) => h("div", { class: "mo-wd" + (i === 0 ? " sun" : i === 6 ? " sat" : ""), text: w })),
-      ...Array.from({ length: lead }, () => h("div", { class: "mo-cell blank" })), ...cells),
+    jrHead(String(m), "월", `${y}년`,
+      h("div", { class: "jr-nav" }, navBtn("앞 달", CHEV_L, () => shift(-1)), navBtn("다음 달", CHEV_R, () => shift(1)),
+        ym === today.slice(0, 7) ? null : h("button", { class: "text-btn", type: "button", id: "jmThis", text: "이번 달", onclick: () => jourGo(today) }))),
+    h("div", { class: "jm-two" },
+      h("div", { class: "jm", id: "jmGrid" }, ...WD7.map((w, i) => h("div", { class: "mo-wd" + (i === 0 ? " sun" : i === 6 ? " sat" : ""), text: w })),
+        ...blanks(lead), ...cells, ...blanks((7 - (lead + last) % 7) % 7)),
+      jourSide(d0)),
   ];
 }
 
