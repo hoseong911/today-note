@@ -44,9 +44,9 @@
   --pass:var(--green);        /* 통과 */
   --fail:var(--red);          /* 미흡 */
 
-  /* 지금 교시와 중요 긴급 칸의 반투명 라임 */
-  --accent-fade:rgba(185,214,75,.24);
-  --accent-fade-hover:rgba(185,214,75,.36);
+  /* 지금 교시 바탕 */
+  --accent-fade:rgba(140,203,203,.22);
+  --accent-fade-hover:rgba(140,203,203,.34);
   --scrim:rgba(4,30,66,.45);   /* 모달 덮개 */
 
   /* ── 강의 안 네 칸과 복습 ──

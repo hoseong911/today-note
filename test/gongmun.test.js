@@ -150,4 +150,16 @@ assert.deepStrictEqual(planSpan(기간, "2026-12-18", 1), { cls: " sp sp-e", hea
 assert.strictEqual(planSpan(기간, "2026-12-16", 3).head, true, "주 첫날(여기서는 수요일)에는 글을 다시 적는다");
 assert.deepStrictEqual(planSpan({ d: "2026-12-14", text: "하루" }, "2026-12-14"), { cls: "", head: true }, "하루짜리는 띠가 아니다");
 
+/* ---------- 월간 달력 띠: 이어진 날의 같은 것은 같은 층, 글은 첫날과 주 첫날에만 ---------- */
+{
+  const { monthLanes } = new Function(src.slice(src.indexOf("function monthLanes"), src.indexOf("const MO_SHOW")) + "; return { monthLanes };")();
+  const by = { 1: ["나", "방학"], 2: ["방학", "가"], 3: ["방학"], 5: ["방학"] };      // lead 5: 1일이 금요일, 3일이 일요일
+  const L = monthLanes([1, 2, 3, 4, 5], 5, d => (by[d] || []).map(t => ({ c: "off", t })));
+  assert.deepStrictEqual(L.map(x => x.map(y => y && y.t)), [["방학", "나"], ["방학", "가"], ["방학"], [], ["방학"]], "띠가 맨 위, 이어진 날은 같은 층");
+  assert.deepStrictEqual(L.map(x => x[0] && [x[0].c, x[0].head]), [["off sp sp-s", true], ["off sp", false], ["off sp sp-e", true], undefined, ["off", true]], "띠의 자리와 글");
+  const M = monthLanes([1, 2, 3], 1, d => ({ 1: ["ㄱ", "ㄴ"], 2: ["ㄴ", "ㄷ"], 3: ["ㄷ"] })[d].map(t => ({ c: "cal", t })));
+  assert.deepStrictEqual(M.map(x => x.map(y => y && y.t)), [["ㄴ", "ㄱ"], ["ㄴ", "ㄷ"], [null, "ㄷ"]], "앞 층이 비어도 자리를 지킨다");
+  const N = monthLanes([1, 2], 1, () => [{ c: "gcal", t: "회의", solo: true }]);
+  assert(N.every(x => x[0].c === "gcal" && x[0].head), "시각이 있는 구글 일정은 잇지 않는다");
+}
 console.log("계획 넣기, 띠 자리 시험 통과");

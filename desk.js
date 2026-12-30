@@ -3276,7 +3276,7 @@ function attMonthView() {
   // 표는 토, 일까지 그달 모든 날(선생님 지시 2026-11-24). 주말은 빗금이고 누를 수 없다.
   const days = Array.from({ length: new Date(+ym.slice(0, 4), +ym.slice(5), 0).getDate() }, (_, i) => `${ym}-${pad(i + 1)}`);
   const classDays = days.filter(d => !attOff(d)).length;   // 그달 수업 일수(쉬는 날과 주말을 뺀 것)
-  const esOf = (d, sid) => d > today ? [] : entriesOf(attValueOf(d, cls), sid);
+  const esOf = (d, sid) => entriesOf(attValueOf(d, cls), sid);
   const [y, m] = ym.split("-").map(Number);
   const goYm = (n) => { const d = new Date(y, m - 1 + n, 1); attYm = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; renderNb(); };
   const rows = list.map((st, row) => {
@@ -3295,7 +3295,7 @@ function attMonthView() {
         title: `${mdw(d)} ${es.length ? es.map(e => entryText(e)).join(", ") : off || (d > today ? "" : "출석")}`,
         text: es.map(e => e.k).join(" "),
         // 이미 적힌 칸은 그 건을 고르개에 올려 「저장」(고치기)으로, 빈 칸은 「추가」로 연다(선생님 지시 2026-12-10)
-        onclick: d > today ? null : () => { attPick = d === today ? "" : d; attYm = ym; attDraft = es.length ? draftOf(es[0], 0) : null;
+        onclick: () => { attPick = d === today ? "" : d; attYm = ym; attDraft = es.length ? draftOf(es[0], 0) : null;
           attEdit = attEditKey(st.id, d, cls); renderNb(); const s = document.getElementById("attBelow"); if (s && s.scrollIntoView) s.scrollIntoView({ block: "nearest" }); } });
     });
     const nm = shownName(st);
@@ -3338,7 +3338,7 @@ function attMonthView() {
     hd("h4", h("div", { class: "att-nav" },
         navBtn("앞 달", CHEV_L, () => goYm(-1)),
         h("span", { class: "att-date", id: "attYm", text: `${y}년 ${m}월` }),
-        navBtn("다음 달", CHEV_R, () => goYm(1), ym >= ymOf(today))), [
+        navBtn("다음 달", CHEV_R, () => goYm(1), ym >= attLastYm())), [
       attBusy ? null : h("button", { class: "text-btn", type: "button", id: "attMonthCopy", text: "한 달 요약 복사", onclick: () => copyText(copy()) }),
       attBusy ? null : h("button", { class: "text-btn", type: "button", id: "attNeisCopy", text: "나이스 올리기용 복사", onclick: () => copyText(neisList()) }),
       attBusy ? null : h("button", { class: "text-btn", type: "button", id: "attForm", text: "결석계 만들기", onclick: () => absenceOpen(cls, ym) }),
@@ -3350,11 +3350,11 @@ function attMonthView() {
       undecided ? h("p", { class: "hint", text: "사유가 없는 옛 기록이 있습니다(점선 칸). 그날로 가서 지우고 사유를 골라 다시 적어 주세요." }) : null], "", "att-bar"),
     h("div", { class: "att-month-scroll" }, h("table", { class: "att-month", id: "attMonth" },
       h("thead", null, h("tr", null, h("th", { class: "who-n", text: "번호" }), h("th", { class: "who-nm", text: "이름" }),
-        ...days.map(d => { const off = attOff(d), wd = parseDate(d).getDay(), past = d <= today;
-          return h("th", { "data-d": d, class: ["day", off ? "off" : "", dayTone(d), d === today ? "today" : "", d === pickD && d !== today ? "pick" : "", monday(d) ? "wk" : "", past ? "click" : ""].filter(Boolean).join(" "),
-            title: past ? mdw(d) + (off ? " " + off : "") + " 기록 보기" : off || mdw(d),
-            onclick: past ? () => { attPick = d === today ? "" : d; attYm = ym; attEdit = ""; attDraft = null; renderNb();
-              const s = document.getElementById("attBelow"); if (s && s.scrollIntoView) s.scrollIntoView({ block: "nearest" }); } : null },
+        ...days.map(d => { const off = attOff(d), wd = parseDate(d).getDay();
+          return h("th", { "data-d": d, class: ["day", off ? "off" : "", dayTone(d), d === today ? "today" : "", d === pickD && d !== today ? "pick" : "", monday(d) ? "wk" : "", "click"].filter(Boolean).join(" "),
+            title: mdw(d) + (off ? " " + off : "") + " 기록 보기",
+            onclick: () => { attPick = d === today ? "" : d; attYm = ym; attEdit = ""; attDraft = null; renderNb();
+              const s = document.getElementById("attBelow"); if (s && s.scrollIntoView) s.scrollIntoView({ block: "nearest" }); } },
             h("span", { class: "dn", text: String(+d.slice(8)) }), h("span", { class: "dw", text: "(" + WD[wd] + ")" })); }),
         h("th", { class: "fill" }), h("th", { class: "tot first days-k", text: "수업 일수" }),
         ...ATT_KINDS.map(k => h("th", { class: "tot", text: k })))),
@@ -4037,10 +4037,7 @@ async function fetchAtt(key) {
 }
 // 한 달치 출결 문서를 받아 둔다. 화면과 상관없이 쓰려고 떼어 두었다(결석계 달 고르기).
 async function attFetchMonth(ym, cls) {
-  for (const day of monthDays(ym)) {
-    if (day > todayKey()) break;
-    await fetchAtt(attKeyOf(day, cls));
-  }
+  for (const day of monthDays(ym)) await fetchAtt(attKeyOf(day, cls));
 }
 async function loadMonth(ym, cls) {
   if (attBusy) return;
@@ -4055,7 +4052,6 @@ function attFormRows(ym, cls) {
   for (const st of rosterOf(cls)) {
     const es = [];
     for (const day of monthDays(ym)) {
-      if (day > todayKey()) break;
       for (const e of entriesOf(attValueOf(day, cls), st.id)) es.push({ day, e });
     }
     es.sort((a, b) => a.day.localeCompare(b.day) || ATT_KINDS.indexOf(a.e.k) - ATT_KINDS.indexOf(b.e.k));
@@ -4066,10 +4062,12 @@ function attFormRows(ym, cls) {
   }
   return out;
 }
-// 결석계에서 고를 수 있는 달: 이번 달까지 열두 달
+// 출결을 미리 적을 수 있는 마지막 달: 지금 보는 학년도의 2월(그 뒤는 다음 학년도 문서다)
+const attLastYm = () => { const t = ymOf(todayKey()), end = `${state.year.current + 1}-02`; return end > t ? end : t; };
+// 결석계에서 고를 수 있는 달: 지난 열한 달과 이번 달, 미리 적을 수 있는 달까지
 function attMonths() {
-  const t = parseDate(todayKey()), out = [];
-  for (let i = 11; i >= 0; i--) {
+  const t = parseDate(todayKey()), last = parseDate(attLastYm() + "-01"), out = [];
+  for (let i = 11; i >= -((last.getFullYear() - t.getFullYear()) * 12 + last.getMonth() - t.getMonth()); i--) {
     const d = new Date(t.getFullYear(), t.getMonth() - i, 1);
     out.push(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`);
   }
@@ -4082,7 +4080,7 @@ function countFor(cls, sid, ym) {
     const v = (attDay === day && attCls === cls && docs.att && docs.att.ready) ? docs.att.value
       : attCache.has(key) ? attCache.get(key) : undefined;
     if (v === undefined) continue;
-    out.days++;
+    if (day <= todayKey()) out.days++;   // 미리 받아 둔 앞날은 「본 날짜」로 세지 않는다
     for (const e of entriesOf(v, sid)) out[e.k]++;
   }
   return out;
@@ -4652,6 +4650,9 @@ function autoPickLesson(subjOnly = false) {
 const absOf = (s) => s && Array.isArray(s.abs) ? s.abs : [];
 function toggleAbs(s, sid) {
   s.abs = absOf(s).includes(sid) ? absOf(s).filter(x => x !== sid) : [...absOf(s), sid];
+  // 표에서 눌러 생긴 수업(auto)은 결석을 도로 풀면 뺀다. 안 그러면 빈 차시가 진도표에 남는다.
+  const L = docs.lessons.value;
+  if (s.auto && !(s.unit || s.plan || s.body || s.hw || absOf(s).length)) L.items = L.items.filter(x => x !== s);
   saveEnc(docs.lessons); renderNb();
 }
 /* 오늘 수업 학생 칸 격자는 걷었다(선생님 지시 2026-11-16 "그냥 표만 뜨게 해").
@@ -4665,11 +4666,13 @@ function lessonMonthView(title) {
   const goYm = (n) => { const d = new Date(y, m - 1 + n, 1); lmYm = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; renderNb(); };
   const ss = sessOf(cls).filter(s => s.at.startsWith(ym)), list = rosterOf(cls);
   // 하루 표를 걷었으니, 진도표에 아직 없는 오늘 수업(시간표로 잡힌 것)도 열로 둔다. 칸을 처음 누를 때 진도표에 넣는다.
+  // 지난 날과 앞날도 시간표에 있으면 열로 둔다. 그날 이 반 수업이 진도표에 이미 있으면(교시를 옮긴 날) 더하지 않는다.
+  for (const d of monthDays(ym)) if (d !== today && !ss.some(s => s.at === d)) ss.push(...jourLessons(d).filter(s => s.ghost && s.cls === cls && inSubj(s)));
   if (ym === ymOf(today)) for (const t of todayLessons()) if (t.cls === cls) for (const p of t.ps)
     if (!ss.some(s => s.at === today && s.period === p))
       ss.push({ id: "", cls, subj: t.subj || curSubj(), at: today, period: p, unit: "", plan: "", body: "", hw: "", clId: "", abs: [], ghost: true });
   ss.sort((a, b) => a.at.localeCompare(b.at) || a.period - b.period);
-  const real = (s) => { if (!s.ghost) return s; delete s.ghost; s.id = uid(); docs.lessons.value.items.push(s); return s; };
+  const real = (s) => { if (!s.ghost) return s; delete s.ghost; s.id = uid(); s.auto = 1; docs.lessons.value.items.push(s); return s; };
   const wk = (i) => i > 0 && mondayIso(parseDate(ss[i].at)) !== mondayIso(parseDate(ss[i - 1].at));   // 주가 바뀌는 열 앞 세로줄
   const md = (d) => `${+d.slice(5, 7)}/${+d.slice(8)}`;
   const copy = () => {
@@ -4690,10 +4693,10 @@ function lessonMonthView(title) {
   const rows = list.map(st => {
     const n = ss.filter(s => absOf(s).includes(st.id)).length, nm = shownName(st);
     return h("tr", null, h("th", { class: "who-n", text: String(st.n) }), h("th", { class: "who-nm", text: nm || "" }),
-      ...ss.map((s, i) => { const a = absOf(s).includes(st.id), fut = s.at > today;
-        return h("td", { class: [a ? "m 결석 r-미인정" : "", s.at === today ? "today" : "", wk(i) ? "wk" : "", fut ? "fut" : ""].filter(Boolean).join(" "),
-          title: `${mdw(s.at)} ${s.period}교시 ${who(st)} ${a ? "결석" : fut ? "" : "출석"}`.trim(), text: a ? "결석" : "",
-          onclick: fut ? null : () => toggleAbs(real(s), st.id) }); }),
+      ...ss.map((s, i) => { const a = absOf(s).includes(st.id);
+        return h("td", { class: [a ? "m 결석 r-미인정" : "", s.at === today ? "today" : "", wk(i) ? "wk" : ""].filter(Boolean).join(" "),
+          title: `${mdw(s.at)} ${s.period}교시 ${who(st)} ${a ? "결석" : s.at > today ? "" : "출석"}`.trim(), text: a ? "결석" : "",
+          onclick: () => toggleAbs(real(s), st.id) }); }),
       h("td", { class: "fill" }), h("td", { class: "tot first" + (n ? " 결석" : ""), text: n ? String(n) : "" }));
   });
   return [nav,
@@ -5035,13 +5038,15 @@ function dayEvs(d) {
 }
 // where 가 "day"(일지)면 하루만 보므로 여러 날 걸친 계획도 늘 글을 적는다
 function dayPlanList(d, label, where) {
-  return h("ul", { class: "wk-plan" }, ...dayPlans(d).map(p => {
+  const multi = (p) => !!(p.d2 && p.d2 > p.d), list = dayPlans(d);
+  if (where !== "day") list.sort((a, b) => multi(b) - multi(a) || (multi(a) ? a.d.localeCompare(b.d) : 0));   // 여러 날 계획을 맨 위에 두어야 옆 날과 띠가 이어진다
+  return h("ul", { class: "wk-plan" }, ...list.map(p => {
     const s = where === "day" ? { cls: "", head: true } : planSpan(p, d, 1);
-    if (!s.head) return h("li", { class: "mo-ev plan" + (p.done ? " done" : "") + s.cls, title: p.text });
+    if (!s.head) return h("li", { class: "mo-ev plan" + (p.done ? " done" : "") + s.cls, title: p.text }, h("span", { text: p.text }));   // 글은 하루씩 쌓이는 좁은 화면에서만 보인다
     const chk = h("button", { class: "check", type: "button", "aria-pressed": String(!!p.done), "aria-label": p.done ? "완료 해제" : "완료", onclick: () => planToggle(p) });
     chk.innerHTML = CHECK;
     const key = "plan:" + p.id + ":" + where;
-    return h("li", { class: "todo" + (p.done ? " done" : "") + (fixing(key) ? " fixing" : "") }, chk,
+    return h("li", { class: "todo" + (p.done ? " done" : "") + (fixing(key) ? " fixing" : s.cls), title: s.cls ? p.text : null }, chk,
       fixing(key) ? h("form", { class: "wk-add", onsubmit: (e) => e.preventDefault() }, planFixInput(p, key, label))
         : fixText("todo-text", planText(p), null, key, planText(p), planFixOpen),
       fixing(key) ? null : timeBtn(p.t, (v) => planTime(p, v)),
@@ -5337,14 +5342,14 @@ function jourMonthView() {
   const days = Array.from({ length: last }, (_, i) => `${ym}-${pad(i + 1)}`);
   loadDays(days);
   const shift = (n) => { const d = isoOf(new Date(y, m - 1 + n, 1)); jourGo(d.slice(0, 7) === today.slice(0, 7) ? today : d); };
+  const lanes = monthLanes(days, lead, d => [...dayMarks(d), ...linesOf(d).map(t => ({ c: "jmemo", t, solo: true }))]);
   const cells = days.map((d, i) => {
-    const wd = (lead + i) % 7, marks = [...dayMarks(d), ...linesOf(d).map(t => ({ c: "memo", t }))];
+    const wd = (lead + i) % 7, marks = lanes[i].filter(Boolean);
     return h("button", { class: "mo-cell" + (d === today ? " today" : "") + (d === d0 ? " pick" : "") + (wd === 0 ? " sun" : wd === 6 ? " sat" : "") + (offName(d) ? " offday" : "") + (marks.length ? " has" : ""),
       type: "button", "data-day": d, "aria-pressed": String(d === d0), "aria-label": `${m}월 ${i + 1}일 ${marks.length}건`, onclick: () => jourGo(d) },
-      h("span", { class: "mo-num", text: String(i + 1) }),
-      ...marks.slice(0, 3).map(x => h("span", { class: "mo-ev " + x.c, text: x.t, title: x.t })),
-      marks.length > 3 ? h("span", { class: "mo-more", text: `외 ${marks.length - 3}` }) : null);
+      ...moInside(i + 1, lanes[i]));
   });
+  queueMicrotask(fitMonth);   // 화면에 붙은 뒤, 칠하기 전에 잰다
   const blanks = (n) => Array.from({ length: n }, () => h("div", { class: "mo-cell blank" }));
   return [
     jrHead(String(m), "월", `${y}년`,
@@ -5567,10 +5572,47 @@ const rowMonday = (d) => addDaysIso(d, 1 - parseDate(d).getDay());
 const dayMarks = (d) => [
   ...(state.cal || []).filter(x => x.d === d).map(x => ({ c: OFF_RE.test(x.name) ? "off" : "cal", t: x.name })),
   ...state.ddays.filter(x => x.date === d).map(x => ({ c: "dday", t: x.title })),
-  ...gcalOn(d).map(x => ({ c: "gcal", t: x.title })),
+  ...gcalOn(d).map(x => ({ c: "gcal", t: x.title, solo: !x.allDay })),
   ...docs.works.value.items.filter(x => x.due === d).map(x => ({ c: "due", t: x.title })),
-  ...dayPlans(d).map(p => { const s = planSpan(p, d); return { c: "plan" + (p.done ? " done" : "") + s.cls, t: s.head ? p.text : "" }; }),
+  ...dayPlans(d).map(p => ({ c: "plan" + (p.done ? " done" : ""), t: p.text })),
 ];
+/* 달력 띠: 이어진 날에 같은 것(종류와 글이 같은 것)이 있으면 한 줄로 이어 칠한다. 그러려면 한 주 안에서 같은 층에 놓여야 하므로
+   날마다 층(lanes)을 정하고 빈 층은 자리만 둔다. 글은 띠가 시작하는 날과 주 첫날에만 적는다. solo 는 잇지 않는다. */
+function monthLanes(days, lead, marksOn) {
+  const all = days.map(d => { const seen = new Map(); return marksOn(d).map(x => {
+    const k = x.c + "|" + x.t, n = seen.get(k) || 0; seen.set(k, n + 1);
+    return { ...x, k: x.solo ? null : k + "|" + n }; }); });
+  const has = (i, k) => !!(k && all[i] && all[i].some(x => x.k === k));
+  let prev = [];
+  return all.map((marks, i) => {
+    const col = (lead + i) % 7, lanes = [];
+    if (!col) prev = [];
+    const rest = marks.filter(x => { const l = x.k ? prev.findIndex(y => y && y.k === x.k) : -1; if (l < 0) return true; lanes[l] = { ...x, head: false }; return false; });
+    const run = (x) => { let n = 1; while (col + n < 7 && has(i + n, x.k)) n++; return n; };
+    for (const x of rest.map(x => ({ ...x, head: true, n: run(x) })).sort((a, b) => (b.n > 1) - (a.n > 1))) {
+      let l = 0; while (lanes[l]) l++; lanes[l] = x; }
+    for (const x of lanes) if (x) { const a = has(i - 1, x.k), b = has(i + 1, x.k); if (a || b) x.c += " sp" + (a ? "" : " sp-s") + (b ? "" : " sp-e"); }
+    return prev = Array.from(lanes, x => x || null);
+  });
+}
+const MO_SHOW = 3;    // 재기 전에 보일 층 수. 화면에 붙으면 fitMonth 가 칸 높이에 맞춘다
+const moreText = (els) => { const n = els.filter(e => e.hidden && !e.classList.contains("gap")).length; return n ? `외 ${n}` : ""; };
+/* 달력 한 칸의 속: 날짜와 "외 N" 한 줄, 그 아래 층마다 한 줄 */
+function moInside(num, lanes, extra = null) {
+  const evs = lanes.map((x, l) => { const e = x ? h("span", { class: "mo-ev " + x.c, title: x.t, style: x.head && x.n > 1 ? `--n:${x.n}` : null }, h("span", { class: "mo-tx", text: x.head ? x.t : "" })) : h("span", { class: "mo-ev gap" });
+    e.hidden = l >= MO_SHOW; return e; });
+  return [h("span", { class: "mo-top" }, h("span", { class: "mo-num", text: String(num) }), h("span", { class: "mo-more", text: moreText(evs) })), extra, ...evs];
+}
+function fitMonth() {
+  for (const g of document.querySelectorAll("#moGrid, #jmGrid")) {
+    if (!g.clientHeight) continue;
+    const cells = [...g.querySelectorAll(".mo-cell:not(.blank)")].map(c => ({ c, evs: [...c.querySelectorAll(".mo-ev")] })).filter(x => x.evs.length);
+    for (const { evs } of cells) evs.forEach((e, l) => { e.hidden = l > MO_SHOW; });
+    const cut = cells.map(({ c, evs }) => { const end = c.getBoundingClientRect().bottom - 1; return evs.map(e => e.hidden || e.getBoundingClientRect().bottom > end); });
+    cells.forEach(({ c, evs }, i) => { evs.forEach((e, l) => { e.hidden = cut[i][l]; }); c.querySelector(".mo-more").textContent = moreText(evs); });
+  }
+}
+window.addEventListener("resize", fitMonth);
 function monthView() {
   const today = todayKey(), ym = monthYm || today.slice(0, 7);
   const [y, m] = ym.split("-").map(Number);
@@ -5580,16 +5622,14 @@ function monthView() {
   const lead = new Date(y, m - 1, 1).getDay();
   const cells = [];
   for (let i = 0; i < lead; i++) cells.push(h("div", { class: "mo-cell blank" }));
+  const days = Array.from({ length: last }, (_, i) => `${ym}-${pad(i + 1)}`), lanes = monthLanes(days, lead, dayMarks);
+  queueMicrotask(fitMonth);
   for (let day = 1; day <= last; day++) {
-    const d = `${ym}-${pad(day)}`, wd = (lead + day - 1) % 7;
-    const marks = dayMarks(d);
+    const d = days[day - 1], wd = (lead + day - 1) % 7, marks = lanes[day - 1].filter(Boolean);
     cells.push(h("div", { class: "mo-cell" + (d === today ? " today" : "") + (d === pick ? " pick" : "") + (wd === 0 ? " sun" : wd === 6 ? " sat" : "") + (offName(d) ? " offday" : ""),
       role: "button", tabindex: "0", "data-day": d, "aria-pressed": String(d === pick), "aria-label": `${m}월 ${day}일 ${marks.length}건, 누르면 적습니다`,
       onclick: tapOpen(d, "mo"), onkeydown: (e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openPlanEdit(d, "mo"); } } },
-      h("span", { class: "mo-num", text: String(day) }),
-      isEditing(d, "mo") ? planInput(d, "mo", `${m}월 ${day}일`) : null,
-      ...marks.slice(0, 3).map(x => h("span", { class: "mo-ev " + x.c, text: x.t })),
-      marks.length > 3 ? h("span", { class: "mo-more", text: `외 ${marks.length - 3}` }) : null));
+      ...moInside(day, lanes[day - 1], isEditing(d, "mo") ? planInput(d, "mo", `${m}월 ${day}일`) : null)));
   }
   // 머리줄 한 줄: 월간 계획 | 달 넘김, 이번 달, 지금 맞추기 | 구글과 맞춘 때 | 업무 추가 아이콘
   return [

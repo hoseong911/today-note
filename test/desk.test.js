@@ -345,7 +345,7 @@ function checkPeriodRows() {
   assert(block.includes(".period + .period { border-top: 1px solid var(--line); }"),
     "줄 사이는 가로 구분선 하나다(레포 화면 규칙)");
   assert(block.includes(".period.current { background: var(--accent-fade); }"),
-    "지금 교시는 반투명 라임 바탕으로 알린다");
+    "지금 교시는 옅은 아쿠아 바탕으로 알린다");
   const px = [...block.matchAll(/(?:padding|gap|padding-inline|padding-block)[^;]*?(\d+)px/g)].map(m => +m[1]);
   for (const v of px) assert(v % 4 === 0, "오늘 시간표 여백이 4px 격자 밖이다: " + v + "px");
 }
@@ -359,10 +359,9 @@ function checkTodoCells() {
   assert(block && base, "desk.css 에서 할 일 네 칸 규칙을 못 찾았다");
   assert(!/border-top:/.test(base), "칸 한 변에 색 막대를 박지 않는다(네일팁처럼 보인다)");
   assert(!/background:/.test(base), "네 칸에 바탕을 두루 채우지 않는다(레포 화면 규칙)");
-  // 바탕을 칠하는 것은 가장 급한 한 칸뿐이다. 둘 이상이면 강조가 사라진다.
   const bgCells = [0, 1, 2, 3].filter(q => block.includes(".q-cell.q" + q + " { background:"));
-  assert(bgCells.length === 1 && bgCells[0] === 0, "바탕은 중요 긴급 한 칸에만 칠한다");
-  assert(!/--qc/.test(css), "색 넷으로 가르지 않는다. 중요 긴급만 라임이고 나머지는 회색 단계다");
+  assert(!bgCells.length, "네 칸 모두 바탕을 칠하지 않는다(선생님 지시 2026-12-30 미니멀하게)");
+  assert(!/--qc/.test(css), "색 넷으로 가르지 않는다. 중요 긴급만 강조색이고 나머지는 회색 단계다");
   assert(!/dashed/.test(block), "끌어 놓는 자리를 점선으로 두르지 않는다. 바탕 한 단으로 알린다");
   // 네 칸이 같아 보이지 않게 이름 색 네 단계는 그대로 둔다(선생님 지시 2026-11-13)
   for (const [q, c] of [[0, "--accent"], [1, "--ink"], [2, "--sub"], [3, "--faint"]])
@@ -1146,8 +1145,8 @@ function checkDailyWeek() {
     assert.strictEqual(one.c.F, "병원 진료", "메모가 사유로 간다: " + one.c.F);
     // 달 고르기: 고를 달 열두 개를 같이 보내고, 생성기가 달을 바꿔 달라면 그 달을 받아 다시 보낸다
     const months = posted.months;
-    assert(Array.isArray(months) && months.length === 12 && months[11] === todayKey().slice(0, 7),
-      "이번 달까지 열두 달을 같이 보낸다: " + JSON.stringify(months));
+    assert(Array.isArray(months) && months[11] === todayKey().slice(0, 7) && months.every((m, i) => !i || m > months[i - 1]) && months[months.length - 1].endsWith("-02"),
+      "지난 열한 달과 이번 달, 학년도 끝(2월)까지를 같이 보낸다: " + JSON.stringify(months));
     assert.strictEqual(posted.ym, todayKey().slice(0, 7), "처음 보내는 달은 보고 있던 달");
     posted = null;
     const ev2 = new A.w.Event("message");
