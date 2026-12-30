@@ -8,5 +8,5 @@
         <ImageView android:id="@+id/again" android:layout_width="32dp" android:layout_height="32dp" android:padding="8dp" android:src="@drawable/ic_again" android:contentDescription="새로 받기" />
     </LinearLayout>
     <TextView android:id="@+id/none" style="@style/T.Sub" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="4dp" android:visibility="gone" />
-    <ListView android:id="@+id/list" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:divider="@null" android:scrollbars="none" />
+    <FrameLayout android:id="@+id/box" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
 </LinearLayout>

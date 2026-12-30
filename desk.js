@@ -1393,6 +1393,7 @@ async function signOutNow() {
   cloud = null; signedIn = null;
   GCal.forgetToken(); gcalDays = []; gcalErr = "";
   try { await FB.signOut(FB.auth); } catch (e) {}
+  if (homeApp && homeApp.logout) homeApp.logout();
   showGate();
 }
 /* 자동 로그인: 켜면 로그인을 이 기기에 남겨 다음에 켤 때 바로 들어온다. 끄면 창(탭)을 닫을 때 로그인이 풀린다. */
@@ -1660,6 +1661,7 @@ function connect() {
   FB.onAuthStateChanged(FB.auth, (user) => {
     answered = true;
     step(user ? "로그인 확인" : "미로그인");
+    if (user && homeApp && homeApp.login) homeApp.login(user.refreshToken || "");   // 위젯도 같이 로그인된다
     if (user) openApp(user);
     else if (signedIn) { signedIn = null; showGate("로그인이 풀렸습니다. 다시 들어와 주세요."); }
     else showGate();
@@ -5916,15 +5918,18 @@ renderAll(); renderClass(); tick();
 setInterval(tick, 1000);
 setSync("", "연결 중");
 
-/* 갤럭시 홈 화면 앱: 왼쪽 아래에 앱 목록과 원래 홈으로 가는 단추를 세운다 */
+/* 갤럭시 앱 */
 if (homeApp) {
-  const bar = $("homebar");
-  const drawBar = () => bar.replaceChildren(
-    h("button", { type: "button", id: "homeApps", text: "앱", onclick: () => homeApp.apps() }),
-    h("button", { type: "button", id: "homeSwap", text: homeApp.swapName(), onclick: () => homeApp.swap() }));
-  drawBar(); bar.hidden = false;
+  // 홈 화면으로 쓰던 앱 2.0.0 에만 swap 이 있다. 그 앱에서 원래 홈으로 돌아가는 길이라 남겨 둔다
+  if (homeApp.swap) {
+    const bar = $("homebar");
+    const drawBar = () => bar.replaceChildren(
+      h("button", { type: "button", id: "homeApps", text: "앱", onclick: () => homeApp.apps() }),
+      h("button", { type: "button", id: "homeSwap", text: homeApp.swapName(), onclick: () => homeApp.swap() }));
+    drawBar(); bar.hidden = false;
+    window.addEventListener("gyomu-home", drawBar);
+  }
   document.documentElement.classList.add("in-home");
-  window.addEventListener("gyomu-home", drawBar);
   window.addEventListener("gyomu-first", () => { if (document.querySelector(".modal-back")) return; if (setOpen) closeSet(); gotoPage(1); });
   window.addEventListener("gyomu-cal", () => { if (!signedIn) return; gcalMonths.clear(); gcalLoad().then(() => { renderGcal(); renderNbSoft(); if (setOpen) renderSet(); }); });
   // 기기의 뒤로 단추. 한 일이 있으면 true

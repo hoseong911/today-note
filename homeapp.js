@@ -1,4 +1,4 @@
-/* 갤럭시 홈 화면 앱(android/ 의 Desk.java) 안에서만 하는 일. 바깥에서는 homeApp 이 null 이다.
+/* 갤럭시 앱(android/ 의 Desk.java) 안에서만 하는 일. 바깥에서는 homeApp 이 null 이다.
    window.GyomuHome 에 있는 것은 Desk.java 의 Bridge 와 짝이다. 결석계 틀(iframe)에서도 불러 쓴다. */
 export const homeApp = window.GyomuHome || null;
 

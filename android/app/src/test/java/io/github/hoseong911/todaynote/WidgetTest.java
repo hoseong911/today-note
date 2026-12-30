@@ -82,6 +82,7 @@ public class WidgetTest {
         List<Model.Row> r = Draw.rows(c, "todos");
         assertEquals(5, r.size()); assertTrue(r.get(0).head); assertEquals("중요 긴급", r.get(0).text); assertEquals("12.30", r.get(1).side); assertEquals("14:00 생기부 점검 회의 자료를 학년부에 보내기", r.get(2).text);
         Act.mark(c, "a", true);
+        assertEquals("네 칸으로 가르면 묶음 이름 없이 그 칸만", 2, Draw.rows(c, "q0").size()); assertEquals(1, Draw.rows(c, "q3").size());
         assertTrue("방금 누른 것은 줄을 그어 남긴다", Draw.rows(c, "todos").get(1).done);
         Store.justDone(c, new HashSet<>());
         assertEquals(4, Draw.rows(c, "todos").size());
@@ -101,39 +102,47 @@ public class WidgetTest {
         assertEquals(2, Fs.fields(d.getJSONObject("fields")).getJSONObject("state").getJSONArray("items").getJSONObject(0).getInt("q"));
     }
 
+    @Test public void 수첩의_배치를_따른다() throws Exception {
+        List<Model.Tile> t = Model.tiles(new JSONObject(), Draw.kinds(), 1200, 700);
+        assertEquals("배치를 못 받았으면 기본 아홉 칸", 9, t.size());
+        JSONObject g = new JSONObject("{grid:{cols:10,rows:10},pages:2,layout:{clock:{pg:1,x:1,y:1,w:5,h:5,on:true},memo:{pg:1,x:6,y:1,w:5,h:10,on:true},tt:{pg:2,x:1,y:1,w:10,h:10,on:true},links:{pg:1,x:1,y:6,w:5,h:5,on:false}}}");
+        t = Model.tiles(g, Draw.kinds(), 1010, 510);
+        assertEquals("1장에 켜 둔 것만", 2, t.size());
+        assertEquals("clock", t.get(0).kind); assertEquals(8, t.get(0).x, .1); assertEquals(494, t.get(0).w, .1); assertEquals(1002, t.get(1).x + t.get(1).w, .1); assertEquals(502, t.get(1).y + t.get(1).h, .1);
+        t = Model.tiles(g, Draw.kinds(), 500, 900);
+        assertEquals("세우면 오른쪽 반이 아래로", 8, t.get(1).x, .1); assertEquals(484, t.get(1).w, .1); assertTrue(t.get(1).y > t.get(0).y + t.get(0).h);
+    }
+    private static final String[] LISTS = {"todos", "ddays", "gcal", "memo", "meal", "links", "q0", "q1", "q2", "q3"};
+    private static final int[] IDS = {R.id.l_todos, R.id.l_ddays, R.id.l_gcal, R.id.l_memo, R.id.l_meal, R.id.l_links, R.id.l_q0, R.id.l_q1, R.id.l_q2, R.id.l_q3};
     /** 위젯을 실제로 그려 build/shots 에 사진으로 남긴다. 그리다 막히면(위젯에 못 쓰는 부품 등) 여기서 걸린다. */
-    @Test public void 위젯을_모두_그린다() throws Exception {
+    @Test public void 대시보드를_통째로_그린다() throws Exception {
         File dir = new File("build/shots"); dir.mkdirs();
-        for (float big : new float[]{1f, 1.5f}) for (Object[] k : Draw.KINDS) for (boolean in : new boolean[]{true, false}) for (int[] wh : new int[][]{size((String) k[0]), {240, 150}, {160, 110}, {150, 70}, {75, 160}, {75, 70}}) {
-            String kind = (String) k[0];
-            boolean first = wh[0] == size(kind)[0];
-            if (!in && !first) continue;
-            Store.scale(c, big);
-            if (in) Store.sp(c).edit().putString("rt", "x.y").commit(); else Store.sp(c).edit().remove("rt").commit();
+        JSONObject all = new JSONObject("{grid:{cols:24,rows:16},layout:{clock:{x:1,y:1,w:6,h:4},meal:{x:1,y:5,w:6,h:4},todos:{x:7,y:1,w:9,h:6},ddays:{x:16,y:1,w:9,h:6},periods:{x:1,y:9,w:6,h:8},plan:{x:7,y:7,w:18,h:5},tt:{x:7,y:12,w:12,h:5},memo:{x:19,y:12,w:6,h:5}}}");
+        for (float big : new float[]{1f, 1.5f}) for (int mode = 0; mode < 3; mode++) for (int[] wh : new int[][]{{1180, 640}, {760, 420}, {740, 1060}, {330, 220}}) {
+            Store.scale(c, big); Store.doc(c, "grid", mode == 1 ? all : new JSONObject());
+            if (mode < 2) Store.sp(c).edit().putString("rt", "x.y").commit(); else Store.sp(c).edit().remove("rt").commit();
             FrameLayout f = new FrameLayout(c);
-            View v = Draw.build(c, kind, 1, wh[0], wh[1]).apply(c, f); f.addView(v, new FrameLayout.LayoutParams(-1, -1));
-            View list = v.findViewById(R.id.list);
-            if (list instanceof AbsListView) {
-                ViewGroup p = (ViewGroup) list.getParent(); int at = p.indexOfChild(list);
+            View v = Draw.board(c, wh[0], wh[1]).apply(c, f); f.addView(v, new FrameLayout.LayoutParams(-1, -1));
+            for (int i = 0; i < IDS.length; i++) {
+                View list = v.findViewById(IDS[i]);
+                if (!(list instanceof AbsListView)) continue;
+                ViewGroup p = (ViewGroup) list.getParent(); int at = p.indexOfChild(list), wide = Math.max(60, wh[0] / 4 - 30);
                 LinearLayout l = new LinearLayout(c); l.setOrientation(LinearLayout.VERTICAL);
-                for (Model.Row r : Draw.rows(c, kind, wh[1])) l.addView(Draw.row(c, kind, r, wh[0]).apply(c, l));
+                for (Model.Row r : Draw.rows(c, LISTS[i], 400)) l.addView(Draw.row(c, LISTS[i], r, LISTS[i].startsWith("q") ? wide / 2 : wide).apply(c, l));
                 p.removeView(list); p.addView(l, at, list.getLayoutParams());
             }
             for (int i = 0; i < 2; i++) { f.measure(View.MeasureSpec.makeMeasureSpec(wh[0], View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(wh[1], View.MeasureSpec.EXACTLY)); f.layout(0, 0, wh[0], wh[1]); }
             Bitmap b = Bitmap.createBitmap(wh[0], wh[1], Bitmap.Config.ARGB_8888);
             f.draw(new Canvas(b));
-            try (FileOutputStream o = new FileOutputStream(new File(dir, kind + (big > 1 ? "_big" : "") + (in ? "" : "_out") + (first ? "" : "_" + wh[0] + "x" + wh[1]) + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
-            if (!in && !kind.equals("clock")) assertEquals("눌러서 로그인해 주세요.", ((TextView) v.findViewById(R.id.none)).getText().toString());
+            try (FileOutputStream o = new FileOutputStream(new File(dir, "board" + mode + (big > 1 ? "_big" : "") + "_" + wh[0] + "x" + wh[1] + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
+            if (mode == 2) assertEquals("눌러서 로그인해 주세요.", ((TextView) v.findViewById(R.id.none)).getText().toString());
         }
     }
-    @Test public void 앱_화면에서_글자_크기를_고른다() throws Exception {
+    @Test public void 위젯_설정에서_글자_크기를_고른다() throws Exception {
         Main a = org.robolectric.Robolectric.buildActivity(Main.class).setup().get();
         java.util.ArrayList<View> v = new java.util.ArrayList<>();
         a.getWindow().getDecorView().findViewsWithText(v, "아주 크게", View.FIND_VIEWS_WITH_TEXT);
         assertEquals(1, v.size()); v.get(0).performClick();
         assertEquals(1.5f, Store.scale(c), 0);
-    }
-    private static int[] size(String k) {
-        switch (k) { case "plan": return new int[]{620, 230}; case "tt": return new int[]{400, 300}; case "now": case "links": case "clock": return new int[]{320, 170}; case "periods": return new int[]{300, 300}; default: return new int[]{300, 260}; }
     }
 }

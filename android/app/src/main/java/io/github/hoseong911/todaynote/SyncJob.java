@@ -22,9 +22,9 @@ public final class SyncJob extends JobService {
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(15 * 60000L).setPersisted(true).build());
         tick(c);
     }
-    static void soon(Context c) {
+    static void soon(Context c, long wait) {
         c.getSystemService(JobScheduler.class).schedule(new JobInfo.Builder(2, new ComponentName(c, SyncJob.class))
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setMinimumLatency(500).build());
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setMinimumLatency(wait).build());
     }
     static void stop(Context c) { c.getSystemService(JobScheduler.class).cancelAll(); c.getSystemService(AlarmManager.class).cancel(alarm(c)); }
 

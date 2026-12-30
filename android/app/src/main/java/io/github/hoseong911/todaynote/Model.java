@@ -107,8 +107,8 @@ final class Model {
     static JSONArray arr(JSONObject o, String key) { JSONArray a = o == null ? null : o.optJSONArray(key); return a == null ? new JSONArray() : a; }
     static JSONArray items(JSONObject doc) { return arr(doc, "items"); }
 
-    /** 할 일 네 칸. 다 한 것은 대시보드처럼 숨기되 방금 위젯에서 누른 것(keep)은 줄을 그어 남긴다(잘못 눌렀을 때 되돌리게). */
-    static List<Row> todos(JSONObject doc, java.util.Set<String> keep) {
+    /** 할 일 네 칸. 다 한 것은 대시보드처럼 숨기되 방금 위젯에서 누른 것(keep)은 줄을 그어 남긴다(잘못 눌렀을 때 되돌리게). only 가 0~3 이면 그 칸만. */
+    static List<Row> todos(JSONObject doc, java.util.Set<String> keep, int only) {
         List<Row> out = new ArrayList<>();
         JSONArray a = items(doc);
         for (int q = 0; q < 4; q++) {
@@ -125,7 +125,8 @@ final class Model {
                 if (t.optString("d").length() == 10) r.side = md(t.optString("d"));
                 mine.add(r);
             }
-            if (!mine.isEmpty()) { out.add(Row.head(QUADS[q])); out.addAll(mine); }
+            if (only == q) return mine;
+            if (only < 0 && !mine.isEmpty()) { out.add(Row.head(QUADS[q])); out.addAll(mine); }
         }
         return out;
     }
@@ -172,5 +173,31 @@ final class Model {
             default: return c == 200 || c >= 386 ? "뇌우" : "비";
         }
     }
+    static final class Tile { String kind; float x, y, w, h; }
+    /** grid.js 의 DEFAULT_LAYOUT 에서 켜 둔 것 */
+    private static final String LAYOUT = "{clock:{x:1,y:1,w:6,h:4},links:{x:1,y:5,w:6,h:4},now:{x:1,y:9,w:6,h:4},periods:{x:1,y:13,w:6,h:4},gcal:{x:13,y:1,w:6,h:8},todos:{x:13,y:9,w:6,h:8},ddays:{x:19,y:1,w:6,h:8},memo:{x:19,y:9,w:6,h:8},tt:{x:7,y:1,w:6,h:16}}";
+    /** 수첩의 대시보드 1장 배치(desk_grid)를 위젯 크기(dp)에 맞춘 자리로 바꾼다 */
+    static List<Tile> tiles(JSONObject doc, String[] kinds, int w, int h) {
+        JSONObject g = doc.optJSONObject("grid"), all = doc.optJSONObject("layout");
+        int cols = g == null ? 24 : Math.max(1, g.optInt("cols", 24)), rows = g == null ? 16 : Math.max(1, g.optInt("rows", 16));
+        if (all == null || all.length() == 0) { cols = 24; rows = 16; try { all = new JSONObject(LAYOUT); } catch (org.json.JSONException e) { all = new JSONObject(); } }
+        List<Tile> out = new ArrayList<>();
+        // 세운 화면이면 왼쪽 반을 위에, 오른쪽 반을 아래에 쌓는다. 가운데에 걸친 칸이 있으면 그대로 둔다
+        boolean fold = h > w;
+        for (String k : kinds) {
+            JSONObject t = all.optJSONObject(k);
+            if (t == null || !t.optBoolean("on", true) || t.optInt("pg", 1) != 1) continue;
+            Tile x = new Tile(); x.kind = k; x.x = t.optInt("x", 1) - 1; x.y = t.optInt("y", 1) - 1; x.w = t.optInt("w", 4); x.h = t.optInt("h", 4);
+            fold &= x.x * 2 >= cols || (x.x + x.w) * 2 <= cols;
+            out.add(x);
+        }
+        float cw = (w - 2f * EDGE + GAP) / (fold ? cols / 2f : cols), rh = (h - 2f * EDGE + GAP) / (fold ? rows * 2 : rows);
+        for (Tile x : out) {
+            if (fold && x.x * 2 >= cols) { x.x -= cols / 2f; x.y += rows; }
+            x.x = EDGE + x.x * cw; x.y = EDGE + x.y * rh; x.w = x.w * cw - GAP; x.h = x.h * rh - GAP;
+        }
+        return out;
+    }
+    static final int EDGE = 8, GAP = 6;
     private Model() {}
 }

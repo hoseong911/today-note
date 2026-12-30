@@ -2167,7 +2167,7 @@ function checkDailyWeek() {
   assert(A.$("homebar").hidden, "브라우저에서는 홈 단추가 없다");
   {
     const did = []; let cal = false;
-    const H = device({}, { apps: () => did.push("apps"), swap: () => did.push("swap"), swapName: () => "One UI 홈", ready: () => did.push("ready"),
+    const H = device({}, { apps: () => did.push("apps"), swap: () => did.push("swap"), swapName: () => "One UI 홈", ready: () => did.push("ready"), login: () => did.push("login"), logout: () => did.push("logout"),
       calOk: () => cal, askCal: () => did.push("askCal"),
       events: (from, to, pick, planCal) => { did.push([from, to, JSON.parse(pick), planCal]); return JSON.stringify([{ at: from, allDay: true, time: "", title: "기기 일정" }]); } });
     assert(did.includes("ready") && !H.$("homebar").hidden && H.$("toPreview").hidden, "앱 안에서는 왼쪽 아래 단추가 뜬다");
@@ -2176,6 +2176,7 @@ function checkDailyWeek() {
     await until(() => !H.$("gate").hidden, "앱 안 로그인 문");
     H.fill("gateEmail", "ho0911seong@gmail.com"); H.fill("gatePass", "계정비밀번호"); H.submit("gateForm");
     await until(() => !H.$("app").hidden && H.$("gcalBtn").textContent === "연결", "앱 안 로그인");
+    assert(did.includes("login"), "앱에 로그인하면 위젯도 로그인된다");
     H.$("gcalBtn").click();
     assert(did.includes("askCal"), "구글 로그인 대신 기기 캘린더 허락을 묻는다");
     cal = true; H.w.dispatchEvent(new H.w.Event("gyomu-cal"));
@@ -2186,6 +2187,9 @@ function checkDailyWeek() {
     assert(H.w.gyomuBack() === false, "대시보드에서는 할 일이 없다");
     H.$("toolSet").click(); assert(H.w.gyomuBack() === true && H.$("setPanel").hidden, "뒤로 단추가 설정을 닫는다");
     H.go("업무"); H.w.dispatchEvent(new H.w.Event("gyomu-first")); assert(!H.$("deck").hidden, "홈 단추를 누르면 대시보드로");
+    H.$("signOut").click(); await until(() => did.includes("logout"), "나가면 위젯도 나간다");
+    const N = device({}, { ready: () => {}, login: () => {}, logout: () => {}, calOk: () => false, askCal: () => {}, events: () => "[]" });
+    assert(N.$("homebar").hidden, "지금 앱에는 홈 바꾸기 단추가 없다");
   }
 
   /* ---------- 나가기 ---------- */

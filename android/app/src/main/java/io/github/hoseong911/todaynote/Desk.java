@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
 import android.net.ConnectivityManager;
 import android.net.Network;
@@ -43,7 +44,7 @@ import org.json.JSONObject;
 import java.io.OutputStream;
 import java.time.LocalDate;
 
-/** 수첩 화면(웹판)을 통째로 띄운다. 홈 화면으로 쓸 때는 별명 .Home 으로 열린다. */
+/** 앱 「교무노트」. 수첩 화면(웹판)을 통째로 띄운다. */
 public final class Desk extends Activity {
     private static final long READY_MS = 40_000, AWAY_MS = 30 * 60_000, OLD_MS = 6 * 3600_000;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -51,10 +52,9 @@ public final class Desk extends Activity {
     private WebView web;
     private LinearLayout panel;
     private TextView why;
-    private Button other;
     private ValueCallback<Uri[]> picking;
     private ConnectivityManager.NetworkCallback net;
-    private boolean failed, front;
+    private boolean failed;
     private long loadedAt, leftAt;
     private static long goneAt;
     private final Runnable retry = this::load;
@@ -68,9 +68,9 @@ public final class Desk extends Activity {
         setContentView(root);
         full();
         makePanel();
-        // 홈 화면이 죽으면 태블릿을 못 쓰므로, 웹 화면을 못 만들어도 안내 화면은 뜨게 한다
         try { makeWeb(); } catch (RuntimeException e) { web = null; fail("이 기기에서 웹 화면을 열지 못했습니다."); return; }
         load();
+        if (Draw.any(this)) { SyncJob.plan(this); Draw.all(this); }   // 기기가 앱을 강제로 끄면 예약이 지워져 열 때마다 다시 건다
         net = new ConnectivityManager.NetworkCallback() {
             @Override public void onAvailable(Network n) { ui.post(() -> { if (failed) load(); }); }
         };
@@ -84,18 +84,14 @@ public final class Desk extends Activity {
         // 며칠씩 켜 두는 화면이라, 오래 떠나 있다 돌아오면 새 판으로 다시 연다
         if (leftAt > 0 && now - leftAt > AWAY_MS && now - loadedAt > OLD_MS)
             web.evaluateJavascript("!!document.querySelector('.modal-back')", r -> { if (!"true".equals(r)) load(); });   // 적던 창이 열려 있으면 그대로 둔다
-        tell("gyomu-home");
     }
-    @Override protected void onResume() { super.onResume(); front = true; }
-    @Override protected void onStop() { super.onStop(); front = false; leftAt = SystemClock.elapsedRealtime(); if (web != null) web.onPause(); }
+    @Override protected void onStop() { super.onStop(); if (Draw.any(this)) SyncJob.soon(this, 2000); leftAt = SystemClock.elapsedRealtime(); if (web != null) web.onPause(); }
     @Override protected void onDestroy() {
         if (net != null) getSystemService(ConnectivityManager.class).unregisterNetworkCallback(net);
         ui.removeCallbacksAndMessages(null);
         if (web != null) { root.removeView(web); web.destroy(); web = null; }
         super.onDestroy();
     }
-    /** 이미 보고 있을 때 홈 단추를 누르면 대시보드 장으로 */
-    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (front) tell("gyomu-first"); }
     @Override public void onWindowFocusChanged(boolean on) { super.onWindowFocusChanged(on); if (on) hideBar(); }
 
     @SuppressWarnings("deprecation")
@@ -103,7 +99,7 @@ public final class Desk extends Activity {
         if (web == null || failed) { leave(); return; }
         web.evaluateJavascript("window.gyomuBack ? gyomuBack() : false", r -> { if (!"true".equals(r)) leave(); });
     }
-    private void leave() { if (!Swap.isHome(this)) moveTaskToBack(true); }
+    private void leave() { moveTaskToBack(true); }
 
     /* ---------- 화면 ---------- */
     private void full() {
@@ -139,7 +135,7 @@ public final class Desk extends Activity {
         why = new TextView(this); why.setTextSize(20); why.setTextColor(getColor(R.color.ink)); why.setGravity(Gravity.CENTER);
         panel.addView(why);
         LinearLayout row = new LinearLayout(this); row.setPadding(0, dp(24), 0, 0); row.setGravity(Gravity.CENTER);
-        View[] bs = {btn("다시 열기", true, v -> { if (web == null) recreate(); else load(); }), btn("앱", false, v -> apps()), other = btn("", false, v -> swap())};
+        View[] bs = {btn("다시 열기", true, v -> { if (web == null) recreate(); else load(); })};
         for (View x : bs) { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(50)); p.setMargins(dp(5), 0, dp(5), 0); row.addView(x, p); }
         panel.addView(row);
         panel.setVisibility(View.GONE);
@@ -147,7 +143,7 @@ public final class Desk extends Activity {
     }
     private void fail(String s) {
         ui.removeCallbacks(late); ui.removeCallbacks(retry);
-        failed = true; why.setText(s); other.setText(swapName()); panel.setVisibility(View.VISIBLE);
+        failed = true; why.setText(s); panel.setVisibility(View.VISIBLE);
         if (web != null) ui.postDelayed(retry, 60_000);
     }
 
@@ -172,7 +168,7 @@ public final class Desk extends Activity {
             @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse e) { if (r.isForMainFrame()) fail("수첩을 받지 못했습니다. 잠시 뒤 다시 엽니다."); }
             @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
                 root.removeView(v); v.destroy(); web = null;
-                // 잇따라 죽으면 되풀이하지 않고 안내 화면을 둔다(앱과 원래 홈으로 가는 길이 남게)
+                // 잇따라 죽으면 되풀이하지 않고 안내 화면을 둔다
                 long now = SystemClock.elapsedRealtime();
                 boolean again = goneAt > 0 && now - goneAt < 120_000;
                 goneAt = now;
@@ -221,16 +217,16 @@ public final class Desk extends Activity {
             startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
     }
 
-    private void apps() { startActivity(new Intent(this, Apps.class)); }
-    private String swapName() { return Swap.isHome(this) ? "One UI 홈" : "홈 화면으로 쓰기"; }
-    private void swap() { if (Swap.isHome(this)) Swap.toOther(this); else startActivity(new Intent(this, Swap.class)); }
 
     /** 수첩(desk.js)이 window.GyomuHome 으로 부르는 것들. 바꾸면 desk.js 도 같이 고친다 */
     final class Bridge {
         @JavascriptInterface public void ready() { ui.post(() -> { ui.removeCallbacks(late); ui.removeCallbacks(retry); failed = false; panel.setVisibility(View.GONE); }); }
-        @JavascriptInterface public void apps() { ui.post(Desk.this::apps); }
-        @JavascriptInterface public void swap() { ui.post(Desk.this::swap); }
-        @JavascriptInterface public String swapName() { return Desk.this.swapName(); }
+        /** 로그인과 나가기를 위젯도 같이 한다 */
+        @JavascriptInterface public void login(String rt) {
+            Context c = getApplicationContext();
+            if (rt != null && !rt.isEmpty()) Act.LINE.execute(() -> { try { Api.login(c, rt); if (Draw.any(c)) SyncJob.sync(c, false); } catch (Exception e) { /* 위젯만 로그인 안내로 남는다 */ } });
+        }
+        @JavascriptInterface public void logout() { Context c = getApplicationContext(); Act.LINE.execute(() -> { Store.signOut(c); Draw.all(c); }); }
         @JavascriptInterface public boolean calOk() { return Cal.allowed(Desk.this); }
         @JavascriptInterface public void askCal() { ui.post(() -> requestPermissions(new String[]{Manifest.permission.READ_CALENDAR}, 2)); }
         /** 기기에 든 구글 캘린더 일정. 모양은 gcal.js 의 listEvents 와 같다 */

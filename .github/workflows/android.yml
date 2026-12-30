@@ -1,4 +1,4 @@
-name: 갤럭시 위젯 앱 만들기
+name: 갤럭시 앱 만들기
 
 # android/ 를 고쳐 올리면 시험을 돌리고 설치 파일(apk)을 만들어 Releases 에 올린다.
 # 고칠 때는 android/app/build.gradle 의 versionCode 와 versionName 을 같이 올린다.
@@ -61,5 +61,5 @@ jobs:
           if gh release view "android-v$V" > /dev/null 2>&1; then
             gh release upload "android-v$V" gyomu-widget.apk --clobber
           else
-            gh release create "android-v$V" gyomu-widget.apk --latest=false --title "교무노트 갤럭시 위젯 $V" --notes "아래 gyomu-widget.apk 를 갤럭시 태블릿이나 폰에서 받아 설치합니다."
+            gh release create "android-v$V" gyomu-widget.apk --latest=false --title "교무노트 갤럭시 앱 $V" --notes "아래 gyomu-widget.apk 를 갤럭시 태블릿이나 폰에서 받아 설치합니다."
           fi

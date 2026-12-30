@@ -14,12 +14,12 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.time.LocalDate;
 
-/** 바깥과 주고받는 곳. 읽는 문서는 암호가 걸리지 않은 여섯뿐이고, 쓰는 것은 할 일의 완료 표시 하나다. */
+/** 바깥과 주고받는 곳. 읽는 문서는 암호가 걸리지 않은 일곱뿐이고, 쓰는 것은 할 일의 완료 표시 하나다. */
 final class Api {
     // shared/firebase-config.js 와 같은 값
     private static final String KEY = "AIzaSyDAc5S87JK-LtXzk5-iTR9rt7RnHWnUXTQ", PROJECT = "ho0911seong-56638";
     private static final String DB = "projects/" + PROJECT + "/databases/(default)/documents", FS = "https://firestore.googleapis.com/v1/" + DB;
-    private static final String[][] DOCS = {{"settings", "desk_settings/general"}, {"year", "desk_years/all"}, {"cal", "desk_calendar/all"}, {"todos", "desk_todos/all"}, {"ddays", "desk_ddays/all"}, {"memo", "desk_memo/all"}};
+    private static final String[][] DOCS = {{"settings", "desk_settings/general"}, {"year", "desk_years/all"}, {"cal", "desk_calendar/all"}, {"todos", "desk_todos/all"}, {"ddays", "desk_ddays/all"}, {"memo", "desk_memo/all"}, {"grid", "desk_grid/all"}};
 
     static final class Denied extends IOException {}
     static final class Http extends IOException { final int code; final String body; Http(int c, String b) { super("HTTP " + c); code = c; body = b; } }
@@ -48,15 +48,8 @@ final class Api {
     }
     private static final String JSON = "application/json; charset=utf-8";
 
-    static void signIn(Context c, String email, String pass) throws Exception {
-        JSONObject r = new JSONObject(call("POST", "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + KEY, JSON,
-            new JSONObject().put("email", email).put("password", pass).put("returnSecureToken", true).toString(), null));
-        String id = r.getString("idToken");
-        // 이 계정이 수첩을 읽을 수 있는지 먼저 본다. 다른 계정이면 로그인을 남기지 않는다
-        call("GET", FS + "/desk_years/all", null, null, id);
-        Store.token(c, r.getString("refreshToken"));
-        synchronized (Api.class) { idToken = id; idUntil = System.currentTimeMillis() + 50 * 60000L; }
-    }
+    /** 수첩(앱 화면)에서 로그인하면 그 로그인 표를 받아 위젯도 같이 쓴다 */
+    static void login(Context c, String rt) throws Exception { Store.token(c, rt); forget(); }
     private static synchronized String token(Context c) throws Exception {
         if (System.currentTimeMillis() < idUntil) return idToken;
         String rt = Store.token(c);

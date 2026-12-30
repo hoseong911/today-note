@@ -29,9 +29,9 @@ public final class Act extends BroadcastReceiver {
         LINE.execute(() -> {
             try {
                 if (id == null) return;
-                mark(c, id, done); Draw.all(c);
+                mark(c, id, done); Draw.todos(c);
                 try { Api.setDone(c, id, done); }
-                catch (Exception e) { mark(c, id, !done); Draw.all(c); say(c, "저장하지 못했습니다"); }
+                catch (Exception e) { mark(c, id, !done); Draw.todos(c); say(c, "저장하지 못했습니다"); }
             } finally { p.finish(); }
         });
     }

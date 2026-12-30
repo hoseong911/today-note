@@ -893,14 +893,14 @@ body.set-on .pagebar, body.set-on .tools, body.set-on .homebar { display: none; 
   transition: opacity .18s;   /* 교무수첩 장으로 가는 길이라 흐리게 두지 않는다 */
 }
 .pagebar:hover, .pagebar.show { opacity: 1; }
-/* 갤럭시 홈 화면 앱에서만 뜬다. 로그인 문(.gate 30) 위, 창(modal) 아래 */
+/* 홈 화면으로 쓰던 갤럭시 앱 2.0.0 에서만 뜬다. 로그인 문(.gate 30) 위, 창(modal) 아래 */
 .homebar { position: fixed; left: 6px; bottom: calc(2px + env(safe-area-inset-bottom, 0px)); z-index: 31; display: flex; gap: 6px; }
 .homebar button {
   height: 32px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface);
   color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
 }
 .homebar button:active { background: var(--accent-soft); }
-/* 온종일 띄워 두는 화면이라 도구가 칸을 가리지 않게 아래 줄 오른쪽으로 내린다. 세 묶음이 한 줄에 안 들어가는 폭에서는 그대로 둔다 */
+/* 갤럭시 앱: 도구가 칸을 가리지 않게 아래 줄 오른쪽으로 내린다. 세 묶음이 한 줄에 안 들어가는 폭에서는 그대로 둔다 */
 @media (min-width: 1100px) {
   html.in-home .tools { top: auto; bottom: 2px; padding: 0 6px; gap: 6px; flex-wrap: nowrap; }
   html.in-home .tools .tool, html.in-home .tools .sync { height: 32px; padding: 0 10px; border-radius: 8px; font-size: 13px; display: flex; align-items: center; }

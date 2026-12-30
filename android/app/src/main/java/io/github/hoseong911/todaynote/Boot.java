@@ -5,5 +5,5 @@ import android.content.Context;
 import android.content.Intent;
 
 public final class Boot extends BroadcastReceiver {
-    @Override public void onReceive(Context c, Intent i) { if (Draw.any(c)) { SyncJob.plan(c); SyncJob.soon(c); Draw.all(c); } }
+    @Override public void onReceive(Context c, Intent i) { if (Draw.any(c)) { SyncJob.plan(c); SyncJob.soon(c, 500); Draw.all(c); } }
 }
