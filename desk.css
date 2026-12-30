@@ -127,7 +127,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); backgro
 
 /* 오늘 시간표 */
 /* 쌓인 목록 줄이라 가로 구분선만 둔다. 모서리를 둥글리거나 바탕을 채우면 손톱 네일팁처럼 보인다.
-   색이 나는 곳은 지금 교시 한 줄뿐이고, 그 표시는 옅은 아쿠아 바탕 하나다. */
+   색이 나는 곳은 지금 교시 한 줄뿐이고, 그 표시는 옅은 라임 바탕 하나다. */
 .periods { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .period { display: grid; grid-template-columns: 68px 112px minmax(0, 1fr); align-items: center; gap: 8px; padding: 8px; }
 .period + .period { border-top: 1px solid var(--line); }
@@ -329,12 +329,13 @@ li.dday { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; align-
 .tt-scroll { overflow-x: auto; }
 table.tt { width: 100%; border-collapse: separate; border-spacing: 0; min-width: 560px; table-layout: fixed; }
 .tt th { font-size: 12px; font-weight: 600; color: var(--muted); padding: 4px; }
-.tt th.today { color: var(--accent); font-weight: 800; }
+.tt th.today { color: var(--ink); font-weight: 800; }
+.tt th.today span, .wp-day.today .wp-head b { background: var(--lime); border-radius: 999px; padding: .1em .6em; }
 .tt th.ph { text-align: left; width: 118px; }
 .tt th.ph .tm { display: block; font-family: var(--font-num); font-weight: 400; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .tt td { border-top: 1px solid var(--line); text-align: center; padding: 8px 4px; font-size: 14px; font-weight: 500; height: 42px; overflow-wrap: anywhere; }
 .tt td.empty-cell { color: var(--faint); font-weight: 400; background: transparent; }
-.tt td.nowcell { background: var(--aqua); color: var(--ink); font-weight: 700; }
+.tt td.nowcell { background: var(--lime); color: var(--ink); font-weight: 700; }
 .tt tr.lunch td { height: auto; padding: 3px; font-size: 11px; color: var(--faint); background: transparent; font-weight: 400; }
 .tt input[type="text"] { width: 100%; text-align: center; padding: 6px 4px; font-size: 14px; }
 /* 시정: 이름 위, 칸 아래. 칸 옆에 단위 */
@@ -1248,7 +1249,7 @@ body.set-on .pagebar, body.set-on .tools, body.set-on .homebar { display: none; 
 .wp-head b { color: var(--ink); }
 .wp-day.sun .wp-head b { color: var(--danger); }
 .wp-day.sat .wp-head b { color: var(--blue); }
-.wp-day.today .wp-head :is(b, span) { color: var(--accent); font-weight: 800; }
+.wp-day.today .wp-head :is(b, span) { color: var(--ink); font-weight: 800; }
 .wp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 .wp-list::-webkit-scrollbar { width: 0; height: 0; }
 .wp-list .mo-ev { display: block; flex: none; }

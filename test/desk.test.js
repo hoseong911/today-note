@@ -345,7 +345,7 @@ function checkPeriodRows() {
   assert(block.includes(".period + .period { border-top: 1px solid var(--line); }"),
     "줄 사이는 가로 구분선 하나다(레포 화면 규칙)");
   assert(block.includes(".period.current { background: var(--accent-fade); }"),
-    "지금 교시는 옅은 아쿠아 바탕으로 알린다");
+    "지금 교시는 옅은 라임 바탕으로 알린다");
   const px = [...block.matchAll(/(?:padding|gap|padding-inline|padding-block)[^;]*?(\d+)px/g)].map(m => +m[1]);
   for (const v of px) assert(v % 4 === 0, "오늘 시간표 여백이 4px 격자 밖이다: " + v + "px");
 }

@@ -1848,7 +1848,7 @@ function ttRows(edit) {
   const now = new Date(), di = dayIdx(now), m = now.getHours() * 60 + now.getMinutes();
   /* "교시"를 따로 감싸 둔다. 아주 좁은 칸에서는 desk.css 가 접어 "1"만 남긴다. 오늘은 색으로만 알린다. */
   const rows = [h("tr", null, h("th", { class: "ph" }, h("span", { class: "pl", text: "교시" })),
-    ...WD5.map((d, i) => h("th", { class: !edit && i === di ? "today" : null, text: d })))];
+    ...WD5.map((d, i) => h("th", { class: !edit && i === di ? "today" : null }, h("span", { text: d }))))];
   for (let p = 0; p < 7; p++) {
     const b = state.bells[p];
     const ph = edit
