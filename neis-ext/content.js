@@ -13,6 +13,8 @@
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const txt = (el) => (el.textContent || "").trim();
   const seen = (el) => { const r = el.getBoundingClientRect(); return r.width > 2 && r.height > 2; };
+  const shown = (el) => seen(el) && (!el.checkVisibility || el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }));
+  const inView = (el) => { const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; return x >= 0 && y >= 0 && x < innerWidth && y < innerHeight; };
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
   async function until(fn, ms, what) {
@@ -30,8 +32,14 @@
     try { el.dispatchEvent(new PointerEvent(type.replace("mouse", "pointer"), { ...o, pointerId: 1, isPrimary: true })); } catch (_) {}
     el.dispatchEvent(new MouseEvent(type, o));
   }
-  function clickAt(x, y, what) {
-    const el = document.elementFromPoint(x, y);
+  /* 그 자리에서 맨 위에 있는 것. 우리 칸이 덮고 있으면 비켜서 본다 */
+  function topAt(x, y) {
+    const mine = document.getElementById("nxAttPanel");
+    if (mine) mine.style.visibility = "hidden";
+    try { return document.elementFromPoint(x, y); } finally { if (mine) mine.style.visibility = ""; }
+  }
+  function clickAt(x, y, what, spare) {
+    const el = topAt(x, y) || spare;
     if (!el) throw new Error((what || "칸") + "을(를) 찾지 못했습니다.");
     fire(el, "mousemove", x, y); fire(el, "mousedown", x, y); fire(el, "mouseup", x, y);
     el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y }));
@@ -39,8 +47,11 @@
   }
   function clickEl(el, what) {
     if (!el) throw new Error((what || "단추") + "를 찾지 못했습니다.");
+    if (!inView(el)) el.scrollIntoView({ block: "center", inline: "center" });
     const r = el.getBoundingClientRect();
-    return clickAt(r.left + r.width / 2, r.top + r.height / 2, what);
+    let leaf = el;                       // 굴려도 화면 밖이면(창이 작을 때) 그 단추에 바로 보낸다
+    while (leaf.firstElementChild) leaf = leaf.firstElementChild;
+    return clickAt(r.left + r.width / 2, r.top + r.height / 2, what, leaf);
   }
 
   /* 넥사크로 단추는 글자가 든 div 다. 화면에 보이는 것 중에서 고른다. */
@@ -48,8 +59,17 @@
     const all = $$('div[class*="cl-button"], button').filter(seen).filter(e => txt(e) === label);
     return all.length ? all[all.length - 1] : null;
   }
-  function msgOnScreen(re) {
-    return $$("div").filter(seen).some(e => e.children.length === 0 && re.test(txt(e)));
+  /* 알림창의 「확인」. 화면에 다른 「확인」이나 닫힌 알림창이 남아 있을 수 있어, 그 글이 든 창 안에서만 찾는다.
+     출결 표까지 품는 데로 올라가면 창이 아니라 화면 전체라 그만둔다. */
+  function okOf(re) {
+    const msgs = $$("div").filter(e => !e.querySelector("div") && re.test(txt(e)) && shown(e)).reverse();
+    for (const m of msgs) {
+      for (let p = m.parentElement; p && p !== document.body && !p.querySelector('div[class*="cl-grid-cell"]'); p = p.parentElement) {
+        const b = $$('div[class*="cl-button"], button', p).filter(e => shown(e) && txt(e) === "확인").pop();
+        if (b) return b;
+      }
+    }
+    return null;
   }
 
   /* ---------- 표 읽기 ---------- */
@@ -164,10 +184,9 @@
 
   async function save() {
     clickEl(button("저장"), "저장");
-    await until(() => msgOnScreen(/저장하시겠습니까/), 8000, "저장 확인 창");
-    clickEl(button("확인"), "확인");
-    await until(() => msgOnScreen(/저장했|저장되/), 20000, "저장 완료 알림");
-    clickEl(button("확인"), "확인");
+    clickEl(await until(() => okOf(/저장하시겠습니까/), 8000, "저장 확인 창"), "저장 확인 단추");
+    try { clickEl(await until(() => okOf(/저장했|저장되|저장 ?완료/), 20000, "저장 완료 알림"), "저장 완료 단추"); }
+    catch (err) { throw new Error(err.message + " 이 한 건은 이미 저장됐을 수 있습니다. 나이스에서 조회해 확인해 주세요."); }
     await sleep(800);
   }
 
@@ -214,7 +233,8 @@
   async function search(key) {
     clickEl(button("조회"), "조회");
     await sleep(1200);
-    if (msgOnScreen(/시간표를 확인/)) { clickEl(button("확인"), "확인"); await sleep(400); }
+    const ok = okOf(/시간표를 확인/);
+    if (ok) { clickEl(ok, "시간표 알림 단추"); await sleep(400); }
     await until(() => { try { return scanGrid().body.size > 0; } catch (_) { return false; } }, 15000, "표가 뜨기");
     const now = shownDate();
     if (key && now && now !== key) throw new Error("날짜가 " + key + " 로 안 바뀌었습니다(지금 " + now + ").");
@@ -366,5 +386,5 @@
   chrome.runtime.onMessage.addListener((m) => { if (m === "nx-toggle") setOn(panel.hidden); });
 
   /* 화면을 못 찾을 때 들여다보는 손잡이. 확장 쪽에만 보이고 나이스 쪽에서는 안 보인다. */
-  globalThis.__NXATT = { scanGrid, readRow, typeCombo, reasonInput, button, shownDate, dateField, markCols };
+  globalThis.__NXATT = { scanGrid, readRow, typeCombo, reasonInput, button, okOf, shownDate, dateField, markCols };
 })();
