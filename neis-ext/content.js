@@ -144,15 +144,82 @@
     return all.find(c => KIND.test(txt(c)) || txt(c) === "출석") || null;
   }
 
-  async function setType(type) {
-    const combo = typeCombo();
+  /* 화면을 가린 알림창. 「확인」 하나뿐인 안내면 글을 적어 두고 닫고, 고를 것이 있는 창이면 멈춘다 */
+  async function clearFront(el, log) {
+    for (let n = 0; n < 3; n++) {
+      const r = el.getBoundingClientRect(), top = topAt(r.left + r.width / 2, r.top + r.height / 2);
+      if (!top || el.contains(top) || top.contains(el)) return;
+      const ok = $$('div[class*="cl-button"], button').filter(e => shown(e) && txt(e) === "확인" && inView(e)).reverse().find(e => {
+        const q = e.getBoundingClientRect(), t = topAt(q.left + q.width / 2, q.top + q.height / 2);
+        return t && e.contains(t);
+      });
+      if (!ok) return;
+      let win = ok;
+      while (win.parentElement && win.parentElement !== document.body && !win.parentElement.querySelector('div[class*="cl-grid-cell"]')) win = win.parentElement;
+      const say = txt(win).replace(/\s+/g, " ").replace(/확인$/, "").slice(0, 80);
+      if ($$('div[class*="cl-button"], button', win).some(e => shown(e) && /^(취소|아니오)$/.test(txt(e)))) throw new Error("나이스가 묻는 창이 떠 있습니다. 직접 답하고 다시 해 주세요: " + say);
+      log("나이스 알림을 닫았습니다: " + say, "warn");
+      clickEl(ok, "알림 단추");
+      await sleep(500);
+    }
+  }
+
+  const flat = (el) => txt(el).replace(/\s+/g, "");
+  const KINDS = /^(출석|(질병|미인정|출석인정|기타)(결석|지각|조퇴|결과))$/;
+  /* 펼쳐진 목록의 낱말들. 표 안의 같은 글자(이미 넣은 줄)는 아니다 */
+  function options(combo) {
+    return $$("div, span, li, a, td, p, option").filter(e => KINDS.test(flat(e)) && seen(e) && !combo.contains(e) && !e.contains(combo) &&
+      !e.closest('[class*="cl-grid"]') && !e.closest("#nxAttPanel") && ![...e.children].some(c => flat(c) === flat(e)));
+  }
+  const isOff = (el) => /disabled|readonly/i.test(el.className) || el.getAttribute("aria-disabled") === "true" || !!el.querySelector("input:disabled");
+
+  async function setType(type, log) {
+    let combo = typeCombo();
     if (!combo) throw new Error("출결 종류 고르개를 찾지 못했습니다.");
     if (txt(combo) === type) return;
-    clickEl(combo, "출결 종류 고르개");
-    await sleep(400);
-    const item = await until(() => $$("div").filter(e => e.children.length === 0 && txt(e) === type && !combo.contains(e)).pop(), 4000, "종류 목록");
+    await clearFront(combo, log);
+    const before = new Set(options(combo));
+    const opened = () => { const v = options(combo).filter(e => !before.has(e)); return v.length ? v : null; };
+    const arrow = () => $$("*", combo).filter(e => seen(e) && /button|arrow|icon|btn/i.test(String(e.className))).pop();
+    let list = null;
+    for (const target of [() => combo, arrow, () => combo, () => combo.querySelector("input")]) {
+      const el = target();
+      if (!el) continue;
+      clickEl(el, "출결 종류 고르개");
+      try { list = await until(opened, 1800, "종류 목록"); break; } catch (_) {}
+    }
+    if (!list) {
+      notes = look(combo);
+      throw new Error("출결 종류 목록이 열리지 않습니다. " + (isOff(combo) ? "고르개가 잠겨 있습니다. " : "") + "이 날짜가 이미 출결마감됐으면 고를 수 없으니 먼저 확인해 주세요.");
+    }
+    const pick = () => options(combo).filter(e => !before.has(e) && flat(e) === type).pop();
+    let item = pick();
+    if (!item) {                         // 목록이 길어 아래가 아직 안 그려졌을 때
+      let box = list[0].parentElement;
+      while (box && box !== document.body && box.scrollHeight - box.clientHeight < 4) box = box.parentElement;
+      for (let y = 0; box && box !== document.body && !item && y <= box.scrollHeight; y += 40) { box.scrollTop = y; await sleep(120); item = pick(); }
+    }
+    if (!item) { notes = look(combo); throw new Error("종류 목록에 「" + type + "」이 없습니다."); }
+    const q = item.getBoundingClientRect(), hit = topAt(q.left + q.width / 2, q.top + q.height / 2);
+    if (!hit || !item.contains(hit)) { item.scrollIntoView({ block: "nearest" }); await sleep(200); item = pick() || item; }   // 목록 아래에 가려진 것
     clickEl(item, type);
-    await until(() => txt(typeCombo()) === type, 4000, "종류가 " + type + "으로 바뀌기");
+    await until(() => txt(typeCombo()) === type, 4000, "종류가 " + type + "으로 바뀌기").catch((err) => { notes = look(typeCombo() || combo); throw err; });
+  }
+
+  /* 막혔을 때 보내 주실 진단 글. 학생 이름이 새지 않게 아는 낱말만 그대로 적고 나머지는 글자 수만 적는다 */
+  let notes = "";
+  const KNOWN = /^(출석|조회|저장|확인|취소|닫기|선택|전체|출결마감|마감취소|마감|(질병|미인정|출석인정|기타)?(결석|지각|조퇴|결과))$/;
+  const safe = (t) => { const v = t.replace(/\s+/g, " ").trim(); return !v ? "" : KNOWN.test(v) ? v : "(" + v.length + "글자)"; };
+  function look(combo) {
+    const line = (e) => { const r = e.getBoundingClientRect(); return `${e.tagName}.${String(e.className)} [${[r.left, r.top, r.width, r.height].map(Math.round)}] ${safe(txt(e))}`; };
+    const r = combo.getBoundingClientRect(), top = topAt(r.left + r.width / 2, r.top + r.height / 2);
+    return ["교무수첩 나이스 진단 " + chrome.runtime.getManifest().version, `창 ${innerWidth}x${innerHeight} 배율 ${devicePixelRatio}`,
+      "고르개: " + line(combo), ...$$("*", combo).slice(0, 12).map(e => "  " + line(e)),
+      "고르개 위: " + (top ? line(top) : "없음"),
+      "모든 고르개:", ...$$('div[class*="cl-combobox"]').filter(seen).slice(0, 12).map(e => "  " + line(e)),
+      "떠 있는 것:", ...$$('[class*="popup"], [class*="dialog"], [class*="list"], [class*="overlay"], [class*="modal"]').filter(e => shown(e) && !e.closest('[class*="cl-grid"]')).slice(-12).map(e => "  " + line(e)),
+      "종류 낱말:", ...$$("*").filter(e => !e.children.length && KINDS.test(flat(e)) && !e.closest('[class*="cl-grid"], #nxAttPanel')).slice(0, 20).map(e => "  " + line(e) + (shown(e) ? "" : " 숨음")),
+    ].join("\n");
   }
 
   function reasonInput() {
@@ -246,7 +313,7 @@
     const cols = markCols(g0);
     const p = plan(e, cols);
     if (!p) throw new Error(e.no + "번 " + e.text + ": 교시를 이 날 시간표에서 찾지 못했습니다.");
-    await setType(e.type);
+    await setType(e.type, log);
     setReason(e.memo);
     for (const key of p.clicks) {
       const g = scanGrid();
@@ -291,6 +358,7 @@
         <button type="button" class="nx-btn nx-main" data-act="all">다 넣기</button>
       </div>
       <div class="nx-log" role="log"></div>
+      <div class="nx-row nx-diag" hidden><button type="button" class="nx-btn" data-act="diag">진단 글 복사</button></div>
     </div>`;
   panel.hidden = true;            /* 저장된 켜짐·꺼짐을 읽기 전에는 안 보인다 */
   document.body.appendChild(panel);
@@ -335,6 +403,7 @@
   async function run(list) {
     if (busy) return;
     lock(true);
+    notes = ""; q(".nx-diag").hidden = true;
     let done = 0;
     try {
       const days = [...new Set(list.map(dateKey))].sort();
@@ -349,6 +418,7 @@
     } catch (err) {
       log(String(err && err.message || err), "err");
       log(`여기서 멈췄습니다. ${done}건까지는 저장됐습니다.`, "warn");
+      q(".nx-diag").hidden = !notes;
     } finally { lock(false); }
   }
 
@@ -364,6 +434,11 @@
     if (act === "paste") {
       try { inBox.value = await navigator.clipboard.readText(); check(); }
       catch (_) { log("클립보드를 못 읽었습니다. 칸을 누르고 Ctrl+V 로 붙여 주세요.", "warn"); }
+      return;
+    }
+    if (act === "diag") {
+      try { await navigator.clipboard.writeText(notes); log("진단 글을 복사했습니다. 학생 이름은 들어 있지 않습니다.", "ok"); }
+      catch (_) { inBox.value = notes; inBox.select(); log("위 칸의 글을 Ctrl+C 로 복사해 주세요.", "warn"); }
       return;
     }
     if (act === "check") return check();
