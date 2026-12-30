@@ -194,7 +194,11 @@ window.__deskLog = [];
   <div class="class-pick" id="classPick" hidden></div>
   <div id="classBody"></div>
 </section>
-<div class="pagebar" id="pagebar"></div>
+<div class="pagebar" id="pagebar" hidden></div>
+<!-- 메뉴 여섯: 가로로 긴 화면은 오른쪽 색인, 세로로 긴 화면은 왼쪽 위 단추를 누르면 내려온다(desk.css 「메뉴」) -->
+<button class="menu-btn" type="button" id="menuBtn" aria-label="메뉴" aria-controls="menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+<div class="menu-scrim" id="menuScrim" hidden></div>
+<nav class="menu" id="menu" aria-label="메뉴"></nav>
 <div class="homebar" id="homebar" hidden></div>
 
 <div class="scrim" id="setScrim" hidden></div>

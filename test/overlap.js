@@ -158,7 +158,7 @@ async function dumpWidgets() {
   submit("gateForm");
   await until(() => A.$("gate").hidden && !A.$("app").hidden, "로그인");
 
-  const go = (name) => [...d.querySelectorAll("#pagebar .pg-nb")].find(b => b.title === name).click();
+  const go = (name) => d.querySelector('#menu [data-go="' + ({ 대시보드: "dash", 일지: "day", 수업: "lesson", 담임: "home", 업무: "work" })[name] + '"]').click();
   go("담임");                                     // 잠금은 교무수첩 장에서만 뜬다
   await until(() => A.$("setupForm"), "수첩 비밀번호 만들기");
   fill("setupPass", "수첩비밀번호2027"); fill("setupPass2", "수첩비밀번호2027");

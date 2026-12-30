@@ -212,18 +212,19 @@ function device(ls = {}, home = null) {        // home: 갤럭시 홈 화면 앱
   for (const [k, v] of Object.entries(ls)) w.localStorage.setItem(k, v);
   w.eval('"use strict"; ' + code);   // 브라우저처럼 엄격 모드로: 없는 이름에 쓰면 시험에서 걸린다
   const $ = (id) => d.getElementById(id);
+  const go = (name) => d.querySelector('#menu [data-go="' + ({ 대시보드: "dash", 일지: "day", 수업: "lesson", 담임: "home", 업무: "work" })[name] + '"]').click();
   return {
     w, d, $,
     fill: (id, v) => { $(id).value = v; },
     submit: (id) => $(id).dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })),
     text: () => $("classBody").textContent,
     book: () => $("classBody").textContent,
-    /* 교무수첩 장으로 가기(아래 장 이름 단추)와 장 안 작은 페이지 고르기 */
-    go: (name) => [...d.querySelectorAll("#pagebar .pg-nb")].find(b => b.title === name).click(),
-    sub: (k) => d.querySelector('#nbSeg [data-tab="' + k + '"]').click(),
+    /* 교무수첩 장으로 가기(메뉴)와 장 안 작은 페이지 고르기 */
+    go,
+    sub: (k) => (d.querySelector('#nbSeg [data-tab="' + k + '"]') || d.querySelector('#menu [data-go="' + k + '"]')).click(),
     tab: (p) => {
       const page = { student: "담임", consult: "담임", ann: "담임", lesson: "수업", prog: "수업", work: "업무",  meet: "업무", todo: "업무", week: "업무", month: "업무" }[p];
-      [...d.querySelectorAll("#pagebar .pg-nb")].find(b => b.title === page).click();
+      go(page);
       const t = { work: "plan", week: "plan", month: "plan" }[p] || p;   // 업무 장은 한 화면으로 합쳤다(2026-11-16)
       d.querySelector('#nbSeg [data-tab="' + t + '"]').click();
     },
@@ -769,7 +770,7 @@ function checkDailyWeek() {
   /* ---------- 칸(그리드) 배치 ---------- */
   const deck = A.$("deck");
   const dots = () => [...A.d.querySelectorAll("#pagebar .pg-dot")];
-  const named = () => [...A.d.querySelectorAll("#pagebar .pg-nb")].map(b => b.textContent);
+  const named = () => [...A.d.querySelectorAll("#menu button")].map(b => b.textContent);
   assert.strictEqual(deck.style.getPropertyValue("--cols"), "24", "가로 24칸");
   assert.strictEqual(deck.style.getPropertyValue("--rows"), "16", "세로 16칸");
   assert.strictEqual(A.area("clock"), "1 / 1 / span 4 / span 6", "1단 머리: " + A.area("clock"));
@@ -779,7 +780,8 @@ function checkDailyWeek() {
   assert(!A.wg("class") && !A.wg("book"), "우리 반, 교무수첩 위젯은 없다(교무수첩 장으로 갔다)");
   assert(!A.wg("tt").hidden, "1장에 주간 시간표가 보인다");
   assert(A.wg("meal").hidden, "급식 위젯은 꺼진 채로 시작한다");
-  assert.deepStrictEqual(named(), ["DASHBOARD", "JOURNAL", "CLASS", "HOMEROOM", "WORK"], "장 이름 단추");
+  assert.deepStrictEqual(named(), ["", "DAILY", "WEEKLY", "MONTHLY", "CLASS", "HOMEROOM", "WORK"], "메뉴: 집 모양과 여섯");
+  assert(A.$("pagebar").hidden, "대시보드 한 장이면 점이 없다");
   const spanOf = (id) => {
     const parts = A.area(id).split(" / ");
     return { y: +parts[0], x: +parts[1], h: +String(parts[2]).replace("span ", ""), w: +String(parts[3]).replace("span ", "") };
@@ -798,8 +800,9 @@ function checkDailyWeek() {
 
   A.go("담임");
   await until(() => A.$("deck").hidden && !A.$("nb").hidden && A.$("nbTitle").textContent === "담임", "담임 장");
-  A.d.querySelector('#pagebar [aria-label="앞 장"]').click();
-  await until(() => A.$("nbTitle").textContent === "수업", "앞 장은 수업");
+  if (A.d.activeElement) A.d.activeElement.blur();
+  A.d.dispatchEvent(new A.w.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+  await until(() => A.$("nbTitle").textContent === "수업", "왼쪽 화살표 키는 앞 장");
   A.go("업무"); A.sub("todo");
   await until(() => A.$("nbTitle").textContent === "업무" && A.$("classBody").querySelector("#todoQuad"), "업무 장 할 일은 대시보드 할 일 위젯 그대로");
   assert(!A.wg("todos").querySelector("#todoQuad"), "할 일 카드는 한 벌만(업무 장으로 옮겨 왔다)");
@@ -887,12 +890,12 @@ function checkDailyWeek() {
   A.btn("#setPanel", "장 추가").click();
   await until(() => dots().length === 2, "대시보드가 두 장이 됐다");
   await until(() => JSON.parse(store.get("desk_grid/all")).state.pages === 2, "두 장으로 저장");
-  assert.deepStrictEqual(named(), ["JOURNAL", "CLASS", "HOMEROOM", "WORK"], "대시보드가 여러 장이면 점, 교무수첩은 이름 단추");
+  assert.deepStrictEqual(named(), ["", "DAILY", "WEEKLY", "MONTHLY", "CLASS", "HOMEROOM", "WORK"], "대시보드가 여러 장이어도 메뉴는 그대로");
   A.btn("#setPanel", "장 삭제").click();
-  await until(() => dots().length === 0 && named()[0] === "DASHBOARD", "빈 장은 지워진다");
+  await until(() => dots().length === 1 && A.$("pagebar").hidden, "빈 장은 지워진다");
   A.btn("#setPanel", "장 삭제").click();
   await wait(120);
-  assert.strictEqual(named()[0], "DASHBOARD", "위젯이 있는 장은 안 지워진다");
+  assert.strictEqual(dots().length, 1, "위젯이 있는 장은 안 지워진다");
 
   A.fill("setCols", "12"); A.fill("setRows", "8");
   A.btn("#setPanel", "칸 수 적용").click();
@@ -933,7 +936,7 @@ function checkDailyWeek() {
   dots()[1].click();
   await until(() => A.wg("tt").hidden, "2장으로 넘어간다");
   A.btn("#setPanel", "장 삭제").click();
-  await until(() => dots().length === 0, "빈 2장은 지워진다");
+  await until(() => dots().length === 1, "빈 2장은 지워진다");
 
   const back = () => A.btn("#setPanel", "기본 배치로 되돌리기") || A.btn("#setPanel", "한 번 더 누르면 되돌리기");
   back().click();                                  // 한 번에 되돌린다(실행취소가 있다)
@@ -1981,7 +1984,7 @@ function checkDailyWeek() {
     A.go("일지");
     await until(() => A.$("journal") && A.$("jrForm"), "일지 장");
     assert.strictEqual(A.$("journal").dataset.day, todayKey(), "처음은 오늘");
-    assert.deepStrictEqual([...A.d.querySelectorAll("#nbSeg button")].map(b => b.textContent), ["DAILY", "WEEKLY", "MONTHLY"], "일지 탭 셋");
+    assert(A.$("nbSeg").hidden && A.d.querySelector("#menu .cur").textContent === "DAILY", "일지의 셋은 메뉴에 있어 장 안에 탭이 없다");
     assert(A.$("classPick").hidden, "일지에는 반 고르기가 없다");
 
     /* 주요 일정 = 업무 계획 */
@@ -2169,15 +2172,18 @@ function checkDailyWeek() {
   /* ---------- 손으로 밀어 메뉴 넘기기 ---------- */
   {
     const touch = (type, x, y, tgt = A.d.body) => { const e = new A.w.Event(type, { bubbles: true, cancelable: true }); e.touches = type === "touchend" ? [] : [{ clientX: x, clientY: y }]; tgt.dispatchEvent(e); };
-    const at = () => A.d.querySelector("#pagebar .cur").textContent + (A.$("nb").hidden ? "" : " " + A.d.querySelector('#nbSeg [aria-pressed="true"]').textContent);
+    const at = () => A.d.querySelector("#menu .cur").textContent + (A.$("nbSeg").hidden ? "" : " " + A.d.querySelector('#nbSeg [aria-pressed="true"]').textContent);
     const push = async (dx, dy = 0, tgt) => { touch("touchstart", 500, 400, tgt); touch("touchmove", 500 + dx / 2, 400 + dy / 2, tgt); touch("touchmove", 500 + dx, 400 + dy, tgt); touch("touchend", 0, 0, tgt); await new Promise(r => setTimeout(r, 420)); };
-    for (const [m, t] of [["수업", "prog"], ["담임", "att"], ["업무", "plan"], ["일지", "day"]]) { A.go(m); A.d.querySelector('#nbSeg [data-tab="' + t + '"]').click(); }
+    for (const [m, t] of [["수업", "prog"], ["담임", "att"], ["업무", "plan"], ["일지", "day"]]) { A.go(m); A.sub(t); }
     const seen = [];
     for (let i = 0; i < 6; i++) { await push(-400); seen.push(at()); }
-    assert.deepStrictEqual(seen, ["JOURNAL WEEKLY", "JOURNAL MONTHLY", "CLASS 진도", "HOMEROOM 출결", "WORK 계획과 업무", "WORK 계획과 업무"], "왼쪽으로 밀면 다음 메뉴, 끝에서는 그대로");
+    assert.deepStrictEqual(seen, ["WEEKLY", "MONTHLY", "CLASS 진도", "HOMEROOM 출결", "WORK 계획과 업무", "WORK 계획과 업무"], "왼쪽으로 밀면 다음 메뉴, 끝에서는 그대로");
     await push(400); assert.strictEqual(at(), "HOMEROOM 출결", "오른쪽으로 밀면 앞 메뉴");
     await push(-60, 300); assert.strictEqual(at(), "HOMEROOM 출결", "위아래로 미는 것은 넘기기가 아니다");
-    await push(-400, 0, A.$("pagebar")); assert.strictEqual(at(), "HOMEROOM 출결", "메뉴 줄에서는 넘기지 않는다");
+    await push(-400, 0, A.$("menu")); assert.strictEqual(at(), "HOMEROOM 출결", "메뉴 줄에서는 넘기지 않는다");
+    A.$("menuBtn").click(); assert(A.$("menu").classList.contains("open") && !A.$("menuScrim").hidden, "단추를 누르면 메뉴가 내려온다");
+    A.$("menuScrim").click(); assert(!A.$("menu").classList.contains("open"), "바깥을 누르면 닫힌다");
+    A.$("menuBtn").click(); A.go("담임"); assert(!A.$("menu").classList.contains("open") && at() === "HOMEROOM 출결", "고르면 닫힌다");
     assert(!A.$("nb").style.transform && !A.d.documentElement.classList.contains("swiping"), "넘긴 자국이 남지 않는다");
   }
 

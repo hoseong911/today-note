@@ -1135,21 +1135,15 @@ function spanOf(el) {
 function renderPagebar() {
   const bar = $("pagebar");
   if (!bar) return;
+  renderMenu();
+  // 대시보드가 여러 장이거나 배치 중일 때만 뜨는 점. 점은 위젯을 끌어다 놓는 자리이기도 하다
   const n = okPages(state.pages);
-  bar.classList.toggle("show", arranging);
-  // 대시보드는 한 장이면 이름 단추, 여러 장이면 점(위젯을 끌어다 놓는 자리). 교무수첩 세 장은 늘 이름 단추.
-  const named = (p, text, ko) => h("button", { class: "pg-nb" + (p === curPage ? " cur" : ""), type: "button",
-    "data-page": String(p), "aria-pressed": String(p === curPage), text, title: ko, onclick: () => gotoPage(p) });
-  const kids = [
-    h("button", { class: "pg-arrow", type: "button", "aria-label": "앞 장", html: CHEV_L, onclick: () => gotoPage(curPage - 1) }),
-    n === 1 ? named(1, "DASHBOARD", "대시보드") : h("div", { class: "pg-dots" }, ...Array.from({ length: n }, (_, i) => h("button", {
-      class: "pg-dot" + (i + 1 === curPage ? " cur" : ""), type: "button",
-      "data-page": String(i + 1), "aria-label": pageName(i + 1),
-      title: pageName(i + 1), onclick: () => gotoPage(i + 1),
-    }))),
-    ...NB.map((b, i) => named(n + i + 1, b.en, b.name)),
-    h("button", { class: "pg-arrow", type: "button", "aria-label": "다음 장", html: CHEV_R, onclick: () => gotoPage(curPage + 1) }),
-  ];
+  bar.hidden = !!nbOf(curPage) || (n === 1 && !arranging);
+  const kids = [h("div", { class: "pg-dots" }, ...Array.from({ length: n }, (_, i) => h("button", {
+    class: "pg-dot" + (i + 1 === curPage ? " cur" : ""), type: "button",
+    "data-page": String(i + 1), "aria-label": pageName(i + 1),
+    title: pageName(i + 1), onclick: () => gotoPage(i + 1),
+  })))];
   if (arranging) {
     kids.push(h("span", { class: "pg-name", text: pageName(curPage) }));
     if (n < MAX_PAGES) kids.push(h("button", { class: "pg-add", type: "button", "aria-label": "장 추가", text: "+", onclick: () => addPage() }));
@@ -1157,6 +1151,26 @@ function renderPagebar() {
   }
   bar.replaceChildren(...kids);
 }
+/* 메뉴 여섯(선생님 결정 2026-12-30). 맨 앞 집 모양은 대시보드 */
+const HOME_IC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg>';
+function renderMenu() {
+  const nb = nbOf(curPage);
+  $("menu").replaceChildren(
+    h("button", { type: "button", class: "mn-home" + (nb ? "" : " cur"), "data-go": "dash", "aria-label": "대시보드", title: "대시보드", html: HOME_IC, onclick: () => { menuOpen(false); gotoPage(1); } }),
+    ...stops().filter(s => nbOf(s.p)).map(s => {
+      const b = nbOf(s.p), cur = b === nb && (!s.t || s.t === nbTab.day);
+      return h("button", { type: "button", class: (cur ? "cur" : "") + (b.key === "lesson" ? " mn-gap" : ""), "data-go": s.t || b.key, "aria-current": cur ? "page" : null,
+        text: s.t ? b.tabs.find(([t]) => t === s.t)[1] : b.en, title: s.t ? null : b.name, onclick: () => { menuOpen(false); goStop(s); } });
+    }));
+}
+function menuOpen(on) {
+  $("menu").classList.toggle("open", on);
+  $("menuScrim").hidden = !on;
+  $("menuBtn").setAttribute("aria-expanded", String(on));
+}
+$("menuBtn").addEventListener("click", () => menuOpen(!$("menu").classList.contains("open")));
+$("menuScrim").addEventListener("click", () => menuOpen(false));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") menuOpen(false); });
 function addPage() {
   if (okPages(state.pages) >= MAX_PAGES) { toast("장은 " + MAX_PAGES + "개까지입니다"); return; }
   state.pages = okPages(state.pages + 1);
@@ -1187,12 +1201,12 @@ const stops = () => [
 ];
 function stopNear(dir) {
   const L = stops(), nb = nbOf(curPage);
-  const i = L.findIndex(s => (s.p === curPage || (!nb && isStacked() && s.p === 1)) && (!s.t || keyStateNow() !== "open" || s.t === nbTab.day));
+  const i = L.findIndex(s => (s.p === curPage || (!nb && isStacked() && s.p === 1)) && (!s.t || s.t === nbTab.day));
   return L[i + dir] || null;
 }
 function goStop(s) {
   if (s.t) { nbTab.day = s.t; dayCache.clear(); }
-  if (s.p === curPage) renderNb(); else gotoPage(s.p);
+  if (s.p === curPage) { renderMenu(); renderNb(); } else gotoPage(s.p);
 }
 let swipe = null, sliding = false;
 const swipeBody = () => (nbOf(curPage) ? $("nb") : deck);
@@ -1225,7 +1239,7 @@ const swipeEnd = (e) => {
 };
 document.addEventListener("touchstart", (e) => {
   swipe = null;
-  if (sliding || arranging || setOpen || e.touches.length !== 1 || $("app").hidden || document.querySelector(".modal-back") || e.target.closest("#pagebar, #tools, #homebar")) return;
+  if (sliding || arranging || setOpen || e.touches.length !== 1 || $("app").hidden || document.querySelector(".modal-back") || e.target.closest("#pagebar, #menu, #menuBtn, #menuScrim, #tools, #homebar")) return;
   const f = document.activeElement;
   if (e.target === f && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)) return;      // 글자를 고르는 중일 수 있다
   for (let el = e.target; el && el !== document.body; el = el.parentElement) if (getComputedStyle(el).touchAction === "none") return;   // 끌어 옮기는 손잡이
@@ -2977,11 +2991,11 @@ function renderNb() {
   $("classPick").hidden = !(open && list.length > 1);
   if (open && list.length > 1) renderPick(list, pick, nb.key === "lesson" && tab === "prog");
   const seg = $("nbSeg");
-  seg.hidden = !open || !nb.tabs.length;
+  seg.hidden = !open || nb.key === "day";      // 일지의 셋은 메뉴에 따로 있다
   seg.parentElement.hidden = !open;   // 잠겨 있으면 탭 줄(과 그 밑줄)째 숨긴다
-  seg.replaceChildren(...nb.tabs.map(([k, name]) => h("button", {
+  seg.replaceChildren(...(nb.key === "day" ? [] : nb.tabs).map(([k, name]) => h("button", {
     type: "button", "data-tab": k, "aria-pressed": String(k === tab), text: name,
-    onclick: () => { nbTab[nb.key] = k; if (k === "att") attAuto = false; if (nb.key === "day") dayCache.clear(); attEdit = ""; renderNb(); },
+    onclick: () => { nbTab[nb.key] = k; if (k === "att") attAuto = false; attEdit = ""; renderNb(); },
   })));
   $("hideBtn").hidden = !open || !usesCls;
   $("lockBtn").hidden = !open;
@@ -6087,6 +6101,7 @@ if (homeApp) {
   window.gyomuBack = () => {
     if (document.querySelector(".modal-back")) { closeModal(); return true; }
     if (setOpen) { closeSet(); return true; }
+    if ($("menu").classList.contains("open")) { menuOpen(false); return true; }
     if (curPage !== 1) { gotoPage(1); return true; }
     return false;
   };
