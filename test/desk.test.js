@@ -345,7 +345,7 @@ function checkPeriodRows() {
   assert(block.includes(".period + .period { border-top: 1px solid var(--line); }"),
     "줄 사이는 가로 구분선 하나다(레포 화면 규칙)");
   assert(block.includes(".period.current { background: var(--accent-fade); }"),
-    "지금 교시는 레드 반투명 바탕으로 알린다(레포 화면 규칙)");
+    "지금 교시는 반투명 라임 바탕으로 알린다");
   const px = [...block.matchAll(/(?:padding|gap|padding-inline|padding-block)[^;]*?(\d+)px/g)].map(m => +m[1]);
   for (const v of px) assert(v % 4 === 0, "오늘 시간표 여백이 4px 격자 밖이다: " + v + "px");
 }
@@ -362,7 +362,7 @@ function checkTodoCells() {
   // 바탕을 칠하는 것은 가장 급한 한 칸뿐이다. 둘 이상이면 강조가 사라진다.
   const bgCells = [0, 1, 2, 3].filter(q => block.includes(".q-cell.q" + q + " { background:"));
   assert(bgCells.length === 1 && bgCells[0] === 0, "바탕은 중요 긴급 한 칸에만 칠한다");
-  assert(!/--qc/.test(css), "색 넷으로 가르지 않는다. 중요 긴급만 레드이고 나머지는 회색 단계다");
+  assert(!/--qc/.test(css), "색 넷으로 가르지 않는다. 중요 긴급만 라임이고 나머지는 회색 단계다");
   assert(!/dashed/.test(block), "끌어 놓는 자리를 점선으로 두르지 않는다. 바탕 한 단으로 알린다");
   // 네 칸이 같아 보이지 않게 이름 색 네 단계는 그대로 둔다(선생님 지시 2026-11-13)
   for (const [q, c] of [[0, "--accent"], [1, "--ink"], [2, "--sub"], [3, "--faint"]])
