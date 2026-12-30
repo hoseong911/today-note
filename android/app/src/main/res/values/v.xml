@@ -1,12 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- 색은 shared/theme.css 와 같은 값 -->
-    <color name="ink">#041E42</color><color name="red">#D00F31</color><color name="red_soft">#FCEAEE</color>
-    <color name="blue">#1B4B84</color><color name="green">#1B7F3B</color><color name="warn">#C9861C</color>
-    <color name="sub">#68727F</color><color name="faint">#9AA3AE</color><color name="line">#DDE2E9</color>
-    <color name="bg">#F4F5F7</color><color name="card">#FFFFFF</color>
+    <color name="ink">#17393B</color><color name="accent">#1F6F70</color><color name="bg">#FFFFFF</color><color name="card">#FFFFFF</color>
     <style name="App" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:colorAccent">@color/red</item>
+        <item name="android:colorAccent">@color/accent</item>
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:windowLightStatusBar">true</item>
@@ -15,12 +12,5 @@
         <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="27">shortEdges</item>
         <item name="android:navigationBarColor">@color/bg</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
-    </style>
-    <style name="T.Head" parent=""><item name="android:textSize">15sp</item><item name="android:textStyle">bold</item><item name="android:textColor">@color/ink</item></style>
-    <style name="T.Body" parent=""><item name="android:textSize">15sp</item><item name="android:textColor">@color/ink</item></style>
-    <style name="T.Sub" parent=""><item name="android:textSize">13sp</item><item name="android:textColor">@color/sub</item></style>
-    <style name="T.Cell" parent="">
-        <item name="android:gravity">center</item><item name="android:textColor">@color/ink</item><item name="android:maxLines">1</item>
-        <item name="android:includeFontPadding">false</item><item name="android:fallbackLineSpacing">false</item><item name="android:padding">2dp</item>
     </style>
 </resources>

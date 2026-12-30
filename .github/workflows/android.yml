@@ -57,9 +57,9 @@ jobs:
       - name: Releases 에 올리기
         run: |
           V=$(sed -n 's/.*versionName "\(.*\)".*/\1/p' android/app/build.gradle)
-          cp android/app/build/outputs/apk/release/app-release.apk gyomu-widget.apk
+          cp android/app/build/outputs/apk/release/app-release.apk gyomu-note.apk
           if gh release view "android-v$V" > /dev/null 2>&1; then
-            gh release upload "android-v$V" gyomu-widget.apk --clobber
+            gh release upload "android-v$V" gyomu-note.apk --clobber
           else
-            gh release create "android-v$V" gyomu-widget.apk --latest=false --title "교무노트 갤럭시 앱 $V" --notes "아래 gyomu-widget.apk 를 갤럭시 태블릿이나 폰에서 받아 설치합니다."
+            gh release create "android-v$V" gyomu-note.apk --latest=false --title "교무노트 갤럭시 앱 $V" --notes "아래 gyomu-note.apk 를 갤럭시 태블릿이나 폰에서 받아 설치합니다."
           fi

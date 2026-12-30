@@ -2166,6 +2166,21 @@ function checkDailyWeek() {
   await until(() => A.$("sync").textContent.includes("모든 기기에 저장"), "스스로 다시 붙는다", 30000);
   assert(!A.$("tools").classList.contains("alert"), "다시 붙으면 도구가 다시 숨는다");
 
+  /* ---------- 손으로 밀어 메뉴 넘기기 ---------- */
+  {
+    const touch = (type, x, y, tgt = A.d.body) => { const e = new A.w.Event(type, { bubbles: true, cancelable: true }); e.touches = type === "touchend" ? [] : [{ clientX: x, clientY: y }]; tgt.dispatchEvent(e); };
+    const at = () => A.d.querySelector("#pagebar .cur").textContent + (A.$("nb").hidden ? "" : " " + A.d.querySelector('#nbSeg [aria-pressed="true"]').textContent);
+    const push = async (dx, dy = 0, tgt) => { touch("touchstart", 500, 400, tgt); touch("touchmove", 500 + dx / 2, 400 + dy / 2, tgt); touch("touchmove", 500 + dx, 400 + dy, tgt); touch("touchend", 0, 0, tgt); await new Promise(r => setTimeout(r, 420)); };
+    for (const [m, t] of [["수업", "prog"], ["담임", "att"], ["업무", "plan"], ["일지", "day"]]) { A.go(m); A.d.querySelector('#nbSeg [data-tab="' + t + '"]').click(); }
+    const seen = [];
+    for (let i = 0; i < 6; i++) { await push(-400); seen.push(at()); }
+    assert.deepStrictEqual(seen, ["JOURNAL WEEKLY", "JOURNAL MONTHLY", "CLASS 진도", "HOMEROOM 출결", "WORK 계획과 업무", "WORK 계획과 업무"], "왼쪽으로 밀면 다음 메뉴, 끝에서는 그대로");
+    await push(400); assert.strictEqual(at(), "HOMEROOM 출결", "오른쪽으로 밀면 앞 메뉴");
+    await push(-60, 300); assert.strictEqual(at(), "HOMEROOM 출결", "위아래로 미는 것은 넘기기가 아니다");
+    await push(-400, 0, A.$("pagebar")); assert.strictEqual(at(), "HOMEROOM 출결", "메뉴 줄에서는 넘기지 않는다");
+    assert(!A.$("nb").style.transform && !A.d.documentElement.classList.contains("swiping"), "넘긴 자국이 남지 않는다");
+  }
+
   /* ---------- 갤럭시 홈 화면 앱(homeapp.js, android/ 의 Desk.java) ---------- */
   assert(A.$("homebar").hidden, "브라우저에서는 홈 단추가 없다");
   {
@@ -2179,7 +2194,7 @@ function checkDailyWeek() {
     await until(() => !H.$("gate").hidden, "앱 안 로그인 문");
     H.fill("gateEmail", "ho0911seong@gmail.com"); H.fill("gatePass", "계정비밀번호"); H.submit("gateForm");
     await until(() => !H.$("app").hidden && H.$("gcalBtn").textContent === "연결", "앱 안 로그인");
-    assert(did.includes("login"), "앱에 로그인하면 위젯도 로그인된다");
+    assert(!did.includes("login"), "위젯이 없으니 로그인 표를 앱에 넘기지 않는다");
     H.$("gcalBtn").click();
     assert(did.includes("askCal"), "구글 로그인 대신 기기 캘린더 허락을 묻는다");
     cal = true; H.w.dispatchEvent(new H.w.Event("gyomu-cal"));
@@ -2190,7 +2205,7 @@ function checkDailyWeek() {
     assert(H.w.gyomuBack() === false, "대시보드에서는 할 일이 없다");
     H.$("toolSet").click(); assert(H.w.gyomuBack() === true && H.$("setPanel").hidden, "뒤로 단추가 설정을 닫는다");
     H.go("업무"); H.w.dispatchEvent(new H.w.Event("gyomu-first")); assert(!H.$("deck").hidden, "홈 단추를 누르면 대시보드로");
-    H.$("signOut").click(); await until(() => did.includes("logout"), "나가면 위젯도 나간다");
+    H.$("signOut").click(); await until(() => did.includes("logout"), "옛 앱의 위젯은 나갈 때 같이 나간다");
     const N = device({}, { ready: () => {}, login: () => {}, logout: () => {}, calOk: () => false, askCal: () => {}, events: () => "[]" });
     assert(N.$("homebar").hidden, "지금 앱에는 홈 바꾸기 단추가 없다");
   }

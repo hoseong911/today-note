@@ -1179,6 +1179,75 @@ function delPage() {
   if (setOpen) renderSet();
   toast("장을 지웠습니다");
 }
+
+/* 손으로 옆으로 밀어 메뉴 넘기기. 차례는 stops 하나가 정한다: 대시보드, DAILY, WEEKLY, MONTHLY, CLASS, HOMEROOM, WORK */
+const stops = () => [
+  ...(isStacked() ? [{ p: 1 }] : Array.from({ length: dashPages() }, (_, i) => ({ p: i + 1 }))),
+  ...NB.flatMap((b, i) => b.key === "day" ? b.tabs.map(([t]) => ({ p: dashPages() + i + 1, t })) : [{ p: dashPages() + i + 1 }]),
+];
+function stopNear(dir) {
+  const L = stops(), nb = nbOf(curPage);
+  const i = L.findIndex(s => (s.p === curPage || (!nb && isStacked() && s.p === 1)) && (!s.t || keyStateNow() !== "open" || s.t === nbTab.day));
+  return L[i + dir] || null;
+}
+function goStop(s) {
+  if (s.t) { nbTab.day = s.t; dayCache.clear(); }
+  if (s.p === curPage) renderNb(); else gotoPage(s.p);
+}
+let swipe = null, sliding = false;
+const swipeBody = () => (nbOf(curPage) ? $("nb") : deck);
+// 옆으로 더 볼 것이 남은 표는 그 표를 먼저 민다
+function sideRoom(t, dir) {
+  for (let el = t; el && el !== document.body; el = el.parentElement) {
+    const left = el.scrollWidth - el.clientWidth;
+    if (left > 1 && /auto|scroll/.test(getComputedStyle(el).overflowX) && (dir > 0 ? el.scrollLeft < left - 1 : el.scrollLeft > 1)) return true;
+  }
+  return false;
+}
+function slideTo(el, x, ms) { el.style.transition = ms ? "transform " + ms + "ms ease-out" : "none"; el.style.transform = x ? "translateX(" + x + "px)" : ""; }
+function swipeReset(el) { el.style.transition = el.style.transform = ""; document.documentElement.classList.remove("swiping"); sliding = false; }
+const swipeEnd = (e) => {
+  const s = swipe; swipe = null;
+  if (!s || !s.on) return;
+  const w = window.innerWidth, dir = s.dx < 0 ? 1 : -1, fast = Math.abs(s.dx) > 40 && Date.now() - s.t0 < 300;
+  const to = e.type === "touchend" && (fast || Math.abs(s.dx) > Math.min(140, w * .25)) ? stopNear(dir) : null;
+  sliding = true;
+  if (!to) { slideTo(s.el, 0, 160); setTimeout(() => swipeReset(s.el), 170); return; }
+  slideTo(s.el, -dir * w, 140);
+  setTimeout(() => {
+    s.el.style.transition = s.el.style.transform = "";
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();   // 적던 글을 저장하고 넘긴다
+    goStop(to); if (window.scrollY) window.scrollTo(0, 0);
+    const el = swipeBody();
+    slideTo(el, dir * w, 0); el.getBoundingClientRect(); slideTo(el, 0, 200);
+    setTimeout(() => swipeReset(el), 210);
+  }, 145);
+};
+document.addEventListener("touchstart", (e) => {
+  swipe = null;
+  if (sliding || arranging || setOpen || e.touches.length !== 1 || $("app").hidden || document.querySelector(".modal-back") || e.target.closest("#pagebar, #tools, #homebar")) return;
+  const f = document.activeElement;
+  if (e.target === f && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)) return;      // 글자를 고르는 중일 수 있다
+  for (let el = e.target; el && el !== document.body; el = el.parentElement) if (getComputedStyle(el).touchAction === "none") return;   // 끌어 옮기는 손잡이
+  swipe = { x: e.touches[0].clientX, y: e.touches[0].clientY, t0: Date.now(), dx: 0, on: false, el: swipeBody(), tgt: e.target };
+}, { passive: true });
+document.addEventListener("touchmove", (e) => {
+  const s = swipe;
+  if (!s) return;
+  if (e.touches.length !== 1) { swipeEnd({ type: "touchcancel" }); return; }
+  const dx = e.touches[0].clientX - s.x, dy = e.touches[0].clientY - s.y;
+  if (!s.on) {
+    if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+    if (Math.abs(dx) < Math.abs(dy) * 1.5 || sideRoom(s.tgt, dx < 0 ? 1 : -1)) { swipe = null; return; }
+    s.on = true; document.documentElement.classList.add("swiping");
+  }
+  if (e.cancelable) e.preventDefault();
+  s.dx = dx;
+  slideTo(s.el, stopNear(dx < 0 ? 1 : -1) ? dx : dx / 4, 0);      // 끝 메뉴에서는 조금만 따라온다
+}, { passive: false });
+document.addEventListener("touchend", swipeEnd);
+document.addEventListener("touchcancel", swipeEnd);
+
 document.addEventListener("keydown", (e) => {
   if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
   const a = document.activeElement;
@@ -1393,7 +1462,7 @@ async function signOutNow() {
   cloud = null; signedIn = null;
   GCal.forgetToken(); gcalDays = []; gcalErr = "";
   try { await FB.signOut(FB.auth); } catch (e) {}
-  if (homeApp && homeApp.logout) homeApp.logout();
+  if (homeApp && homeApp.logout) homeApp.logout();   // 위젯이 있던 3.2.0 이하 앱만
   showGate();
 }
 /* 자동 로그인: 켜면 로그인을 이 기기에 남겨 다음에 켤 때 바로 들어온다. 끄면 창(탭)을 닫을 때 로그인이 풀린다. */
@@ -1661,7 +1730,6 @@ function connect() {
   FB.onAuthStateChanged(FB.auth, (user) => {
     answered = true;
     step(user ? "로그인 확인" : "미로그인");
-    if (user && homeApp && homeApp.login) homeApp.login(user.refreshToken || "");   // 위젯도 같이 로그인된다
     if (user) openApp(user);
     else if (signedIn) { signedIn = null; showGate("로그인이 풀렸습니다. 다시 들어와 주세요."); }
     else showGate();

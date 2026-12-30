@@ -875,6 +875,8 @@ body.set-on .pagebar, body.set-on .tools, body.set-on .homebar { display: none; 
 .tool.on { color: var(--ink); background: var(--aqua); border-color: var(--aqua); }
 .tool svg { width: 16px; height: 16px; flex: none; }
 
+/* 손으로 밀어 넘기는 동안 화면 옆으로 나간 것이 가로 스크롤을 만들지 않게 */
+html.swiping, html.swiping body { overflow-x: hidden; }
 /* 페이지 바: 아래 가운데 */
 .pagebar {
   position: fixed; left: 50%; bottom: calc(2px + env(safe-area-inset-bottom, 0px));
