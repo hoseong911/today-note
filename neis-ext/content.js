@@ -121,7 +121,7 @@
       const hit = row.cells.reduce((best, c) => Math.abs(c.cx - col.cx) < Math.abs((best ? best.cx : 1e9) - col.cx) ? c : best, null);
       return hit && Math.abs(hit.cx - col.cx) < 40 ? hit.t : "";
     };
-    return { done: at("마감"), marked: markCols(g).filter(k => at(k) === "/") };
+    return { done: at("마감"), marked: markCols(g).filter(k => at(k) === "/"), memo: at("사유") };
   }
 
   /* 번호가 안 보이면 번호 열을 눌러 순서를 뒤집는다(27번까지 한 화면에 들어온다) */
@@ -245,6 +245,17 @@
   let notes = "";
   const KNOWN = /^(출석|조회|저장|확인|취소|닫기|선택|전체|출결마감|마감취소|마감|(질병|미인정|출석인정|기타)?(결석|지각|조퇴|결과))$/;
   const safe = (t) => { const v = t.replace(/\s+/g, " ").trim(); return !v ? "" : KNOWN.test(v) ? v : "(" + v.length + "글자)"; };
+  /* 표가 창 안에 어떻게 놓였는지. 번호와 자리만 적고 이름과 사유는 적지 않는다 */
+  function lookGrid() {
+    const g = scanGrid(), rows = [...g.body.entries()], any = rows[0] && rows[0][1].cells[0].el, up = [];
+    for (let p = any; p && p !== document.documentElement; p = p.parentElement) {
+      const r = p.getBoundingClientRect();
+      up.push(`  ${p.tagName}.${String(p.className)} [${[r.left, r.top, r.width, r.height].map(Math.round)}] 굴림 ${Math.round(p.scrollTop)}/${p.scrollHeight - p.clientHeight} ${getComputedStyle(p).overflowY}`);
+    }
+    return ["교무수첩 나이스 표 진단 " + chrome.runtime.getManifest().version, `창 ${innerWidth}x${innerHeight} 배율 ${devicePixelRatio}`,
+      "열: " + g.cols.map(c => c.key + " " + Math.round(c.cx)).join(", "),
+      "줄: " + rows.map(([no, v]) => no + "번 " + Math.round(v.cy)).join(", "), "바깥 칸:", ...up].join("\n");
+  }
   function look(combo, type) {
     const line = (e) => { const r = e.getBoundingClientRect(); return `${e.tagName}.${String(e.className)} [${[r.left, r.top, r.width, r.height].map(Math.round)}] ${safe(txt(e))}`; };
     const r = combo.getBoundingClientRect(), top = topAt(r.left + r.width / 2, r.top + r.height / 2);
@@ -343,33 +354,66 @@
     if (key && now && now !== key) throw new Error("날짜가 " + key + " 로 안 바뀌었습니다(지금 " + now + ").");
   }
 
+  /* 표의 칸 하나를 누른다. 표가 창보다 길면 아래 번호는 화면 밖이라 먼저 굴려 온다.
+     굴려도 안 보이면 그 칸에 바로 보낸다(잘못 들어가도 저장 전에 줄을 다시 읽어 멈춘다) */
+  async function clickCell(no, key) {
+    const find = () => {
+      const g = scanGrid(), row = g.body.get(no), col = g.cols.find(c => c.key === key);
+      if (!row || !col) throw new Error(no + "번 " + key + " 칸을 찾지 못했습니다.");
+      const cell = row.cells.reduce((a, b) => Math.abs(b.cx - col.cx) < Math.abs(a.cx - col.cx) ? b : a);
+      return { x: col.cx, y: row.cy, el: cell.el };
+    };
+    const ready = (c) => {
+      const t = topAt(c.x, c.y), k = t && t.closest('div[class*="cl-grid-cell"]');
+      if (!k) return false;
+      const r = k.getBoundingClientRect();
+      return Math.abs(r.top + r.height / 2 - c.y) <= 6;
+    };
+    let c = find();
+    if (!ready(c)) {
+      c.el.scrollIntoView({ block: "center", inline: "nearest" });
+      await sleep(400);
+      await needRow(no);
+      c = find();
+    }
+    if (ready(c)) return clickAt(c.x, c.y, key + " 칸");
+    let leaf = c.el;
+    while (leaf.firstElementChild) leaf = leaf.firstElementChild;
+    for (const t of ["mousemove", "mousedown", "mouseup"]) fire(leaf, t, c.x, c.y);
+    leaf.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window, clientX: c.x, clientY: c.y }));
+  }
+
+  const matches = (got, e, want) => !!got && got.done === e.type && got.marked.length === want.length && want.every(k => got.marked.includes(k));
+
   /* 한 건 넣고 그 줄을 다시 읽어 맞는지 본다. 어긋나면 저장하지 않고 멈춘다. */
   async function putOne(e, log) {
     const g0 = await needRow(e.no);
     const cols = markCols(g0);
     const p = plan(e, cols);
     if (!p) throw new Error(e.no + "번 " + e.text + ": 교시를 이 날 시간표에서 찾지 못했습니다.");
+    /* 이미 똑같이 들어 있으면 다시 누르지 않는다(또 누르면 지워질 수 있다) */
+    const had = readRow(g0, e.no);
+    if (matches(had, e, p.want)) {
+      const other = (had.memo || "").replace(/\s/g, "") !== (e.memo || "").replace(/\s/g, "");
+      log("이미 들어 있어 건너뜁니다: " + e.mon + "/" + e.day + " " + e.no + "번 " + (e.name || "") + " " + e.text + (other ? " (사유 글은 다를 수 있으니 확인해 주세요)" : ""), other ? "warn" : "ok");
+      return false;
+    }
     await setType(e.type, log);
     setReason(e.memo);
     for (const key of p.clicks) {
-      const g = scanGrid();
-      const row = g.body.get(e.no);
-      const col = g.cols.find(c => c.key === key);
-      if (!row || !col) throw new Error(e.no + "번 " + key + " 칸을 찾지 못했습니다.");
-      clickAt(col.cx, row.cy, key + " 칸");
+      await clickCell(e.no, key);
       await sleep(900);                 // 연달아 빨리 누르면 한 칸 걸러 찍힌다
     }
     await sleep(400);
     const got = readRow(scanGrid(), e.no);
-    const same = got && got.done === e.type &&
-      got.marked.length === p.want.length && p.want.every(k => got.marked.includes(k));
-    if (!same) {
+    if (!matches(got, e, p.want)) {
       throw new Error(e.no + "번 " + e.text + ": 넣은 모양이 달라 저장하지 않았습니다. 화면에서 " +
         (got ? "「" + got.done + " / " + (got.marked.join(" ") || "교시 없음") + "」" : "빈 줄") +
         " 로 보입니다. 바라던 것은 「" + e.type + " / " + p.want.join(" ") + "」 입니다.");
     }
     await save();
     log("넣었습니다: " + e.mon + "/" + e.day + " " + e.no + "번 " + (e.name || "") + " " + e.text, "ok");
+    return true;
   }
 
   /* ---------- 화면 ---------- */
@@ -440,7 +484,7 @@
     if (busy) return;
     lock(true);
     notes = ""; q(".nx-diag").hidden = true;
-    let done = 0;
+    let done = 0, skipped = 0;
     try {
       const days = [...new Set(list.map(dateKey))].sort();
       for (const d of days) {
@@ -448,12 +492,13 @@
         log(`${+d.slice(5, 7)}/${+d.slice(8)} 로 갑니다 (${mine.length}건)`);
         if (shownDate() !== d) { await setDate(d); await search(d); }
         else { await search(d); }
-        for (const e of mine) { await putOne(e, log); done++; }
+        for (const e of mine) { if (await putOne(e, log)) done++; else skipped++; }
       }
-      log(`끝났습니다. ${done}건 넣었습니다. 화면에서 한 번 확인해 주세요.`, "ok");
+      log(`끝났습니다. ${done}건 넣었습니다.${skipped ? " " + skipped + "건은 이미 있어 건너뛰었습니다." : ""} 화면에서 한 번 확인해 주세요.`, "ok");
     } catch (err) {
       log(String(err && err.message || err), "err");
       log(`여기서 멈췄습니다. ${done}건까지는 저장됐습니다.`, "warn");
+      if (!notes) try { notes = lookGrid(); } catch (_) {}
       q(".nx-diag").hidden = !notes;
     } finally { lock(false); }
   }
@@ -497,5 +542,5 @@
   chrome.runtime.onMessage.addListener((m) => { if (m === "nx-toggle") setOn(panel.hidden); });
 
   /* 화면을 못 찾을 때 들여다보는 손잡이. 확장 쪽에만 보이고 나이스 쪽에서는 안 보인다. */
-  globalThis.__NXATT = { scanGrid, readRow, typeCombo, reasonInput, button, okOf, shownDate, dateField, markCols };
+  globalThis.__NXATT = { scanGrid, readRow, lookGrid, typeCombo, reasonInput, button, okOf, shownDate, dateField, markCols };
 })();
