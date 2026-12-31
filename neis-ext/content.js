@@ -140,7 +140,7 @@
 
   /* ---------- 넣기 ---------- */
   function typeCombo() {
-    const all = $$('div[class*="cl-combobox"]').filter(seen);
+    const all = $$('div[class*="cl-combobox"]').filter(seen).filter(e => !/cl-combobox-/.test(e.className) && !e.closest(".cl-combobox-list"));
     return all.find(c => KIND.test(txt(c)) || txt(c) === "출석") || null;
   }
 
@@ -178,46 +178,82 @@
     if (!combo) throw new Error("출결 종류 고르개를 찾지 못했습니다.");
     if (txt(combo) === type) return;
     await clearFront(combo, log);
-    const before = new Set(options(combo));
-    const opened = () => { const v = options(combo).filter(e => !before.has(e)); return v.length ? v : null; };
+    /* 이미 펼쳐져 있으면 누르지 않는다(누르면 닫힌다) */
+    const opened = () => { const v = options(combo).filter(shown); return v.length ? v : null; };
     const arrow = () => $$("*", combo).filter(e => seen(e) && /button|arrow|icon|btn/i.test(String(e.className))).pop();
-    let list = null;
+    let list = opened();
     for (const target of [() => combo, arrow, () => combo, () => combo.querySelector("input")]) {
+      if (list) break;
       const el = target();
       if (!el) continue;
       clickEl(el, "출결 종류 고르개");
-      try { list = await until(opened, 1800, "종류 목록"); break; } catch (_) {}
+      try { list = await until(opened, 1800, "종류 목록"); } catch (_) {}
     }
     if (!list) {
-      notes = look(combo);
+      notes = look(combo, type);
       throw new Error("출결 종류 목록이 열리지 않습니다. " + (isOff(combo) ? "고르개가 잠겨 있습니다. " : "") + "이 날짜가 이미 출결마감됐으면 고를 수 없으니 먼저 확인해 주세요.");
     }
-    const pick = () => options(combo).filter(e => !before.has(e) && flat(e) === type).pop();
-    let item = pick();
-    if (!item) {                         // 목록이 길어 아래가 아직 안 그려졌을 때
-      let box = list[0].parentElement;
-      while (box && box !== document.body && box.scrollHeight - box.clientHeight < 4) box = box.parentElement;
-      for (let y = 0; box && box !== document.body && !item && y <= box.scrollHeight; y += 40) { box.scrollTop = y; await sleep(120); item = pick(); }
+    const item = await findItem(combo, type, list);
+    if (item !== "done") {
+      if (!item) { notes = look(combo, type); throw new Error("종류 목록에서 「" + type + "」을 찾지 못했습니다."); }
+      clickEl(item, type);
     }
-    if (!item) { notes = look(combo); throw new Error("종류 목록에 「" + type + "」이 없습니다."); }
-    const q = item.getBoundingClientRect(), hit = topAt(q.left + q.width / 2, q.top + q.height / 2);
-    if (!hit || !item.contains(hit)) { item.scrollIntoView({ block: "nearest" }); await sleep(200); item = pick() || item; }   // 목록 아래에 가려진 것
-    clickEl(item, type);
-    await until(() => txt(typeCombo()) === type, 4000, "종류가 " + type + "으로 바뀌기").catch((err) => { notes = look(typeCombo() || combo); throw err; });
+    await until(() => txt(typeCombo()) === type, 4000, "종류가 " + type + "으로 바뀌기").catch((err) => { notes = look(typeCombo() || combo, type); throw err; });
+  }
+
+  /* 나이스는 목록에서 보이는 열 줄만 만들어 둔다(2026-12-30 진단 글로 확인). 아래 것은 굴려야 생긴다.
+     스크롤 칸, 휠, 아래 화살표 키를 차례로 써 보고, 정말 눌리는 자리에 나온 것만 돌려준다 */
+  async function findItem(combo, type, list) {
+    const pick = () => options(combo).filter(shown).filter(e => flat(e) === type).find(e => {
+      const r = e.getBoundingClientRect(), t = topAt(r.left + r.width / 2, r.top + r.height / 2);
+      return t && (e.contains(t) || (t.contains(e) && flat(t) === type));
+    }) || null;
+    let item = pick();
+    if (item) return item;
+    const pop = list[0].closest(".cl-popup, .cl-combobox-list") || list[0].parentElement.parentElement || list[0].parentElement;
+
+    const boxes = [pop, ...$$("*", pop)].filter(e => e.scrollHeight - e.clientHeight > 4 && e.clientHeight > 20);
+    for (const box of boxes) {
+      const max = box.scrollHeight - box.clientHeight, step = Math.max(20, box.clientHeight / 3);
+      for (let y = 0; y < max + step; y += step) {
+        box.scrollTop = Math.min(y, max);
+        await sleep(120);
+        if ((item = pick())) return item;
+        if (y > 0 && box.scrollTop === 0) break;      // 안 굴러가는 칸
+      }
+    }
+    const last = () => options(combo).filter(shown).pop();
+    for (let n = 0; n < 12; n++) {
+      const el = last();
+      if (!el) break;
+      const r = el.getBoundingClientRect();
+      el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, view: window, deltaY: 100, clientX: r.left + 5, clientY: r.top + 5 }));
+      await sleep(120);
+      if ((item = pick())) return item;
+    }
+    for (let n = 0; n < 24; n++) {
+      const act = document.activeElement, to = act && combo.contains(act) ? act : combo;
+      for (const t of ["keydown", "keyup"]) to.dispatchEvent(new KeyboardEvent(t, { key: "ArrowDown", code: "ArrowDown", keyCode: 40, which: 40, bubbles: true, cancelable: true }));
+      await sleep(100);
+      if ((item = pick())) return item;
+      if (flat(typeCombo() || combo) === type && !last()) return "done";      // 키로 바로 골라진 때
+    }
+    return null;
   }
 
   /* 막혔을 때 보내 주실 진단 글. 학생 이름이 새지 않게 아는 낱말만 그대로 적고 나머지는 글자 수만 적는다 */
   let notes = "";
   const KNOWN = /^(출석|조회|저장|확인|취소|닫기|선택|전체|출결마감|마감취소|마감|(질병|미인정|출석인정|기타)?(결석|지각|조퇴|결과))$/;
   const safe = (t) => { const v = t.replace(/\s+/g, " ").trim(); return !v ? "" : KNOWN.test(v) ? v : "(" + v.length + "글자)"; };
-  function look(combo) {
+  function look(combo, type) {
     const line = (e) => { const r = e.getBoundingClientRect(); return `${e.tagName}.${String(e.className)} [${[r.left, r.top, r.width, r.height].map(Math.round)}] ${safe(txt(e))}`; };
     const r = combo.getBoundingClientRect(), top = topAt(r.left + r.width / 2, r.top + r.height / 2);
     return ["교무수첩 나이스 진단 " + chrome.runtime.getManifest().version, `창 ${innerWidth}x${innerHeight} 배율 ${devicePixelRatio}`,
-      "고르개: " + line(combo), ...$$("*", combo).slice(0, 12).map(e => "  " + line(e)),
+      "찾던 종류: " + type, "고르개: " + line(combo), ...$$("*", combo).slice(0, 12).map(e => "  " + line(e)),
       "고르개 위: " + (top ? line(top) : "없음"),
       "모든 고르개:", ...$$('div[class*="cl-combobox"]').filter(seen).slice(0, 12).map(e => "  " + line(e)),
       "떠 있는 것:", ...$$('[class*="popup"], [class*="dialog"], [class*="list"], [class*="overlay"], [class*="modal"]').filter(e => shown(e) && !e.closest('[class*="cl-grid"]')).slice(-12).map(e => "  " + line(e)),
+      "목록 속:", ...$$(".cl-combobox-list, .cl-combobox-list *").filter(e => !e.closest(".cl-combobox-item") || e.matches(".cl-combobox-item:last-child")).slice(0, 25).map(e => "  " + line(e) + ` 굴림 ${Math.round(e.scrollTop)}/${e.scrollHeight - e.clientHeight} ${getComputedStyle(e).overflowY}`),
       "종류 낱말:", ...$$("*").filter(e => !e.children.length && KINDS.test(flat(e)) && !e.closest('[class*="cl-grid"], #nxAttPanel')).slice(0, 20).map(e => "  " + line(e) + (shown(e) ? "" : " 숨음")),
     ].join("\n");
   }
