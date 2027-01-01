@@ -764,7 +764,7 @@ function checkDailyWeek() {
   }
 
   /* ---------- 구글 캘린더 위젯 ---------- */
-  await until(() => A.$("gcalBody").textContent.includes("이어 붙이면"), "연결 전에는 안내가 보인다");
+  await until(() => A.$("gcalBody").textContent.includes("구글 캘린더 연결"), "연결 전에는 연결 단추가 보인다");
   assert(!A.$("gcalBtn").hidden, "연결 단추가 보인다");
 
   /* ---------- 칸(그리드) 배치 ---------- */

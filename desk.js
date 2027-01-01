@@ -983,7 +983,7 @@ function planCalBlock() {
 function gcalSection() {
   const linked = gcalLinked(), n = gcalDays.reduce((a, d) => a + d.items.length, 0);
   const note = h("p", { class: "set-state", id: "gcalSetNote", text: !signedIn ? "로그인하면 쓸 수 있습니다."
-    : gcalErr || (linked ? `연결되어 있습니다. 앞으로 3주 일정 ${n}건이 위젯과 주간 계획에 보입니다.` : "연결하면 위젯과 주간 계획에 내 일정이 보입니다.") });
+    : gcalErr || (linked ? `연결되어 있습니다. 앞으로 3주 일정 ${n}건이 위젯과 주간 계획에 보입니다.` : "") });
   return setSec(["구글 캘린더", signedIn ? h("button", { class: "btn small secondary", type: "button", id: "gcalSet",
       text: gcalBusy ? "연결 중…" : linked ? "새로 받기" : "연결", disabled: gcalBusy, onclick: async () => {
         if (linked) { await gcalLoad(); renderGcal(); gcalMonths.clear(); planSync(); } else await gcalConnect();
@@ -1022,7 +1022,6 @@ function renderGcal() {
   }
   if (!linked) {
     box.replaceChildren(
-      h("p", { class: "empty", text: "구글 캘린더를 이어 붙이면 일정이 보입니다." }),
       h("div", { class: "row" }, h("button", { class: "btn small", type: "button", text: "구글 캘린더 연결", onclick: () => gcalConnect() })));
     return;
   }
@@ -1176,7 +1175,7 @@ function addPage() {
   state.pages = okPages(state.pages + 1);
   save(true); curPage = state.pages; applyGrid();
   if (setOpen) renderSet();
-  toast(state.pages + "장이 됐습니다. 위젯을 끌어다 페이지 점에 놓으면 옮겨집니다");
+  toast(state.pages + "장이 됐습니다");
 }
 function delPage() {
   const n = okPages(state.pages);
@@ -1850,7 +1849,7 @@ function renderNow(now) {
   const label = (i) => `${i + 1}교시`;
   const nextLine = (j, until) => j >= 0
     ? [h("span", null, "다음 ", h("b", { text: `${label(j)} ${row[j]}` })), h("span", { class: "num", text: `${B[j].s} 시작, ${fmtLeft(until)} 후` })]
-    : [h("span", { text: "오늘 남은 수업이 없습니다" }), h("span", { text: "종례 준비" })];
+    : [h("span", { text: "오늘 남은 수업이 없습니다" })];
   $("nowAside").textContent = row ? `오늘 수업 ${classCount(row)}시간` : "";
   let mainKids, subText = "", prog = null, nextKids = null;
   switch (s.kind) {
@@ -2073,10 +2072,9 @@ function baseSection() {
       const s = (state.ttSubj[d] || [])[p] && one.includes(state.ttSubj[d][p]) ? state.ttSubj[d][p] : one.length === 1 ? one[0] : "";
       state.baseTT[d][p] = s ? c : ""; state.baseSubj[d][p] = s; if (s) n++;
     }
-    save(); renderSet(); toast(`${n}칸을 가져왔습니다. 이번 주만 다른 칸은 고쳐 주세요`);
+    save(); renderSet(); toast(`${n}칸을 가져왔습니다`);
   } });
-  return setSec(["기초 시간표", pull,
-    h("p", { class: "set-state", text: "진도 계획의 바탕입니다. 나이스에 그 주 시간표가 있으면 나이스를 따르고, 없는 주는 이 표로 채웁니다." })], [
+  return setSec(["기초 시간표", pull], [
     h("div", { class: "tt-scroll" }, h("table", { class: "tt tt-edit tt-base", id: "baseSet" }, ...rows))]);
 }
 
@@ -2177,11 +2175,11 @@ function passField(id, label, auto) {
 }
 /* 설정은 장 차례대로 다섯 탭(선생님 지시 2026-11-14). 탭 하나가 묶음 여럿을 위아래로 쌓는다. */
 const SET_TABS = [
-  { key: "year", name: "기본", desc: "학교, 학년도, 나이스 인증키, 잠금과 백업, 앱 자동 시작" },
-  { key: "screen", name: "화면", desc: "위젯 배치와 바로가기" },
-  { key: "lesson", name: "수업", desc: "수업 반, 과목, 시간표, 학생 명단" },
-  { key: "home", name: "담임", desc: "담임 반과 학생 명단" },
-  { key: "work", name: "업무", desc: "학사 일정, 구글 캘린더, 계획 올리기" },
+  { key: "year", name: "기본" },
+  { key: "screen", name: "화면" },
+  { key: "lesson", name: "수업" },
+  { key: "home", name: "담임" },
+  { key: "work", name: "업무" },
 ];
 let setTab = "year", setPage = 1;
 let mealToday = null;          // 오늘 급식 { day, list }
@@ -2229,7 +2227,7 @@ function renderSet() {
   const col = (list) => h("div", { class: "set-col" }, ...list.filter(Boolean));
   const main = h("div", { class: "set-main", "data-tab": setTab },
     h("div", { class: "set-inner" },
-      h("div", { class: "set-lead" }, h("h2", { class: "set-page", text: cur.name }), h("p", { text: cur.desc })),
+      h("div", { class: "set-lead" }, h("h2", { class: "set-page", text: cur.name })),
       h("div", { class: "set-cols" }, col(left), col(right)),
       ...full.filter(Boolean)));
   p.replaceChildren(
@@ -2318,8 +2316,8 @@ function keepLine() {
   return setLine("잠금",
     h("label", { class: "check-row" }, box, "이 기기에서는 교무수첩을 잠그지 않기"),
     h("p", { class: "set-state", text: keepOn
-      ? "이 브라우저에 열쇠를 두었습니다. 비밀번호를 묻지 않고, 한참 안 써도 잠그지 않습니다. 나가기를 누르면 지웁니다."
-      : "끄면 열 때마다 비밀번호를 묻고, 아래 시간 동안 안 쓰면 잠급니다." }));
+      ? "이 브라우저에 열쇠를 두었습니다. 나가기를 누르면 지웁니다."
+      : "" }));
 }
 
 /* 앱판(타우리)만: 윈도를 켤 때 수첩이 저절로 열리게 한다(선생님 지시 2026-12-01).
@@ -2346,7 +2344,6 @@ function appSection() {
     } });
   return setSec("앱", [setBlock(null, [
     setLine("자동 시작", h("label", { class: "check-row" }, box, "윈도를 켤 때 저절로 열기")),
-    h("p", { class: "set-state", text: "켜면 컴퓨터를 켤 때 수첩 창이 함께 열립니다. 위젯으로 깔아 두었으면 깔린 채로 열립니다." }),
   ])], err);
 }
 
@@ -2524,7 +2521,7 @@ function neisSection(part) {
     school ? setBlock(["받아오기", doBtn("neisTT", "이번 주 시간표 받기", async () => {
         const r = await fetchWeek(now);
         note.textContent = r.n + "칸을 채웠습니다." + (r.short ? " " + Neis.KEY_HINT : "");
-      }), h("p", { class: "set-state", text: "과목에 맞는 칸만 아래 주간 시간표에 채웁니다. 하루 한 번은 저절로 받습니다." })], []) : noSchool,
+      })], []) : noSchool,
   ], err);
   if (part === "work") return setSec(["학사 일정", school ? doBtn("neisCal", "학사 일정 받기", async () => {
         const list = await Neis.loadSchedule(school, state.year.current, N.key);
@@ -2535,8 +2532,8 @@ function neisSection(part) {
         save(true); renderDdays();
         note.textContent = list.length + "건을 받았습니다." + (list.short ? " " + Neis.KEY_HINT : "");
       }) : null, school ? h("p", { class: "set-state", text: state.cal.length
-        ? `${state.calSchool || school.name} 일정 ${state.cal.length}건이 있습니다. D-day 와 주간 계획에 들어갑니다.`
-        : "받으면 D-day 와 주간 계획에 들어갑니다." }) : null, note], [noSchool], err);
+        ? `${state.calSchool || school.name} 일정 ${state.cal.length}건이 있습니다.`
+        : "" }) : null, note], [noSchool], err);
   return setSec(["나이스", note], [
     setBlock(["인증키",
       h("a", { class: "text-btn", href: "https://open.neis.go.kr", target: "_blank", rel: "noopener", text: "인증키 받으러 가기" }),
@@ -2807,7 +2804,7 @@ function openRosterEdit(cls) {
 }
 function rosterBlock(kind, classes) {
   const open = keyStateNow() === "open" && docs.roster && docs.roster.ready;
-  if (!open) return { head: [h("p", { class: "set-state", text: "교무수첩을 열면 명단을 올릴 수 있습니다. 교무수첩 장에서 비밀번호를 넣어 주세요." })], body: [] };
+  if (!open) return { head: [h("p", { class: "set-state", text: "교무수첩을 열면 명단을 올릴 수 있습니다." })], body: [] };
   const mine = classes.filter(c => !hcHas(c));
   const err = h("p", { class: "form-err", role: "alert", text: rosterErr });
   const fail = (e) => { rosterErr = (e && e.message) || "처리하지 못했습니다."; err.textContent = rosterErr; };
@@ -2864,7 +2861,7 @@ function rosterBlock(kind, classes) {
     head: [
       ...(mine.length ? btns : []),
       h("p", { class: "set-state", text: mine.length
-        ? "양식을 받아 엑셀에서 채운 뒤 올립니다. 호클래스 학생 명부에 있는 반은 바로 가져올 수 있습니다."
+        ? ""
         : "모두 호클래스 강의실 반이라 명단을 호클래스에서 그대로 씁니다." }),
       err,
       plan ? h("button", { class: "btn small", type: "button", id: "rsApply", text: "적용", "aria-label": "명단 적용", disabled: !okN, onclick: applyRosterPlan }) : null,
@@ -2927,7 +2924,6 @@ function unlockView() {
     renderClass();
   }) },
     h("h3", { text: "교무수첩이 잠겨 있습니다" }),
-    h("p", { text: "학생 명단과 기록을 보려면 비밀번호를 넣어 주세요." }),
     passField("unlockPass", "비밀번호", "current-password"),
     err,
     h("div", { class: "row" }, btn, h("button", { class: "text-btn", type: "button", id: "recoverLink", text: "비밀번호를 잊었습니다", onclick: () => { recoverMode = true; renderClass(); } })))];
@@ -3035,7 +3031,7 @@ function renderNb() {
   ensureAtt(attDate(), pick);
   if (!pick) {
     wrap([h("div", { class: "lock-panel" }, h("h3", { text: nb.key === "home" ? "담임 반이 없습니다" : "수업 반이 없습니다" }),
-      h("p", { text: "설정의 " + (nb.key === "home" ? "담임 탭에서 담임 반을" : "수업 탭에서 수업 반을") + " 고르면 쓸 수 있습니다." }), h("div", { class: "row" }, openSetBtn(nb.key === "home" ? "home" : "lesson")))]);
+      h("div", { class: "row" }, openSetBtn(nb.key === "home" ? "home" : "lesson")))]);
     return;
   }
   if (encDocs().some(d => d.broken)) { wrap(note("일부 기록을 풀지 못했습니다. 페이지를 새로고침한 뒤 다시 열어 주세요. 기록은 그대로 있습니다.")); return; }
@@ -3043,8 +3039,7 @@ function renderNb() {
   if (tab === "prog") { wrap(allView ? progressAll() : [progBar(), progressClass(pick)]); return; }
   if (!roster().length && tab !== "lesson") {
     wrap([h("div", { class: "lock-panel" }, h("h3", { text: "학생 명단이 비어 있습니다" }),
-      h("p", { text: hcHas(pick) ? "호클래스 이 강의실에 학생이 아직 없습니다. 호클래스 어드민의 학생 관리에서 넣어 주세요."
-        : "설정에서 학생 명단을 넣으면 출결과 수합을 쓸 수 있습니다." }),
+      hcHas(pick) ? h("p", { text: "호클래스 이 강의실에 학생이 아직 없습니다. 호클래스 어드민의 학생 관리에서 넣어 주세요." }) : null,
       hcHas(pick) ? null : h("div", { class: "row" }, openSetBtn(nb.key === "home" ? "home" : "lesson")))]);
     return;
   }
@@ -3545,7 +3540,7 @@ function collectView() {
   return [
     hd("h4", "수합", [iconBtn("새 수합", "plus", openColAdd, { id: "colNew" })]),
     ours.length ? h("div", { class: "col-grid" }, ...ours.map(section))
-      : noneLine("걷을 것이 없습니다. 머리줄의 ＋ 로 새 수합을 만들어 주세요."),
+      : noneLine("걷을 것이 없습니다."),
   ];
 }
 
@@ -3853,7 +3848,6 @@ function openGongmun() {
   const fileBtn = h("button", { class: "btn small secondary", type: "button", id: "gmUp", text: "파일에서",
     "aria-label": "엑셀, 한글 파일에서 찾기", onclick: () => { fileIn.value = ""; fileIn.click(); } });
   const form = h("form", { id: "gmForm", class: "form-grid", onsubmit: (e) => e.preventDefault() },
-    gmPlan ? null : h("p", { class: "tip", text: "에듀파인 등에서 공문 본문을 복사해 붙여 넣고 찾기를 누르세요. 엑셀이나 한글 파일(.hwpx)이면 「파일에서」를 누르세요." }),
     gmPlan ? planPickView(gmPlan, openGongmun) : ta,
     fileIn);
   /* 찾기는 중계소에 다녀오느라 몇 초 걸린다. 그동안 단추를 잠가 두 번 눌리지 않게 한다
@@ -4614,7 +4608,7 @@ function progressAll() {
       h("thead", null, h("tr", null, h("th", { class: "pa-n", text: "차시" }), h("th", { class: "pa-topic", text: "강의명" }),
         ...classes.map(c => h("th", { class: "pa-cls", text: c })))),
       h("tbody", null, ...rows)))
-      : noneLine("진도 계획이 없습니다. 위에서 진도 계획을 만들거나 반을 골라 수업을 추가해 주세요."),
+      : noneLine("진도 계획이 없습니다."),
   ];
 }
 
@@ -4659,7 +4653,7 @@ function progressClass(cls) {
     hd("h3", `진도표 ${list.length}차시`, [
       hcL.length ? h("button", { class: "text-btn", type: "button", id: "pcFillHc", text: "호클래스 차시 잇기", onclick: fillHc }) : null,
       h("button", { class: "btn small secondary", type: "button", id: "pcAdd", text: "추가", "aria-label": "수업 추가", onclick: add })]),
-    list.length ? h("ul", { class: "pc-list", id: "pcList" }, ...rows) : noneLine("수업이 없습니다. 위 「진도 계획 만들기」로 만들거나 「추가」로 넣어 주세요."));
+    list.length ? h("ul", { class: "pc-list", id: "pcList" }, ...rows) : noneLine("수업이 없습니다."));
   return h("div", { class: "pc-split" }, left,
     h("div", { class: "pc-side" }, cur ? lessonEditor(cur, list.indexOf(cur) + 1) : null, hcPanel(cls, hcL)));
 }
@@ -4769,8 +4763,7 @@ function lessonMonthView(title) {
       h("span", { class: "att-date", id: "attYm", text: `${y}년 ${m}월` }),
       navBtn("다음 달", CHEV_R, () => goYm(1))),
     ss.length ? h("button", { class: "text-btn", type: "button", id: "attMonthCopy", text: "한 달 요약 복사", onclick: () => copyText(copy()) }) : null,
-    ss.length ? h("div", { class: "att-sum" }, h("span", { class: "k" + (total ? " absent" : "") }, "결석 ", h("b", { text: total + "건" }))) : null,
-    ss.length ? h("span", { class: "hd-note", text: "칸을 누르면 출석과 결석이 바뀝니다." }) : null]);
+    ss.length ? h("div", { class: "att-sum" }, h("span", { class: "k" + (total ? " absent" : "") }, "결석 ", h("b", { text: total + "건" }))) : null]);
   if (!ss.length) return [nav, noneLine("이 달 진도표에 이 반 수업이 없습니다. 진도 탭에서 수업을 넣으면 열이 생깁니다.")];
   const rows = list.map(st => {
     const n = ss.filter(s => absOf(s).includes(st.id)).length, nm = shownName(st);
